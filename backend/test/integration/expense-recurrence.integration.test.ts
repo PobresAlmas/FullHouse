@@ -54,7 +54,7 @@ describe.skipIf(!testDatabaseUrl)("Expense recurrence PostgreSQL integration", (
                 valor_total: "100.00",
                 estrategia_rateio: "IGUALITARIO",
                 frequencia: "MONTHLY",
-                data_inicio: new Date("2026-01-31T00:00:00.000Z"),
+                data_inicio: new Date("2025-12-31T00:00:00.000Z"),
                 proxima_data: new Date("2026-01-31T00:00:00.000Z"),
             },
         });
