@@ -11,6 +11,8 @@ import {
     type ExpenseInsightsQueryDto,
     type ExpenseInsightsStatus,
 } from "./dto/expense-insights-query.dto.js";
+import type { UpdateExpenseRecurrenceDto } from "./dto/update-expense-recurrence.dto.js";
+import { isValidExpenseDateOnly } from "./expense-recurrence-calendar.js";
 
 const MAX_INSIGHTS_MONTHS = 120;
 
@@ -427,6 +429,20 @@ export class ExpensesService {
     }
 
     async create(data: CreateExpenseDto, userId: string) {
+        if (data.recurrence) {
+            if (!isValidExpenseDateOnly(data.date)) {
+                throw new BadRequestException("Informe uma data de vencimento válida.");
+            }
+            if (
+                data.recurrence.endDate &&
+                (!isValidExpenseDateOnly(data.recurrence.endDate) ||
+                    data.recurrence.endDate < data.date)
+            ) {
+                throw new BadRequestException(
+                    "A data final deve ser igual ou posterior ao primeiro vencimento."
+                );
+            }
+        }
         if (data.paymentDate && data.paymentStatus !== ExpensePaymentStatus.PAID) {
             throw new BadRequestException(
                 "A data de pagamento só pode ser informada para despesas pagas."
@@ -598,6 +614,77 @@ export class ExpensesService {
         return this.mapExpense(updated);
     }
 
+    async updateExpenseRecurrence(id: string, data: UpdateExpenseRecurrenceDto, userId: string) {
+        const series = await this.repository.findExpenseRecurrence(id);
+        if (!series) throw new NotFoundException("A repetição não está disponível.");
+        let canManage = false;
+        if (series.escopo === "INDIVIDUAL") {
+            canManage = series.usuario_id === userId;
+        } else if (series.casa_id) {
+            try {
+                await this.residenceAccess.requireCreateEditPermission(series.casa_id, userId);
+                await this.requireExpenseOwnerOrManager(
+                    series.casa_id,
+                    series.criado_por_usuario_id,
+                    userId
+                );
+                canManage = true;
+            } catch {
+                throw new NotFoundException("A repetição não está disponível.");
+            }
+        }
+        if (!canManage) throw new NotFoundException("A repetição não está disponível.");
+        if (series.escopo === "CASA") {
+            const creatorActive = await this.repository.hasActiveHomeMember(
+                series.casa_id!,
+                series.criado_por_usuario_id
+            );
+            if (!creatorActive && data.assumeResponsibility !== true) {
+                throw new BadRequestException(
+                    "Um gestor precisa assumir a responsabilidade antes de editar esta repetição."
+                );
+            }
+            if (data.assumeResponsibility) {
+                await this.residenceAccess.requireManager(series.casa_id!, userId);
+            }
+        }
+        if (
+            data.endDate !== undefined &&
+            data.endDate !== null &&
+            (!isValidExpenseDateOnly(data.endDate) ||
+                data.endDate < series.data_inicio.toISOString().slice(0, 10))
+        ) {
+            throw new BadRequestException(
+                "A data final deve ser igual ou posterior ao primeiro vencimento."
+            );
+        }
+        const updated = await this.repository.updateExpenseRecurrence(id, data, userId);
+        return this.mapRecurrenceConfiguration(updated, true);
+    }
+
+    async endExpenseRecurrence(id: string, userId: string) {
+        const series = await this.repository.findExpenseRecurrence(id);
+        if (!series) throw new NotFoundException("A repetição não está disponível.");
+        if (series.escopo === "INDIVIDUAL") {
+            if (series.usuario_id !== userId) {
+                throw new NotFoundException("A repetição não está disponível.");
+            }
+        } else if (series.casa_id) {
+            try {
+                await this.residenceAccess.requireCreateEditPermission(series.casa_id, userId);
+                await this.requireExpenseOwnerOrManager(
+                    series.casa_id,
+                    series.criado_por_usuario_id,
+                    userId
+                );
+            } catch {
+                throw new NotFoundException("A repetição não está disponível.");
+            }
+        }
+        await this.repository.endExpenseRecurrence(id);
+        return { id, ended: true };
+    }
+
     async remove(id: string, userId: string) {
         const existing = await this.repository.findEditableExpense(id, userId);
         if (!existing) {
@@ -693,6 +780,49 @@ export class ExpensesService {
         await this.residenceAccess.requireManager(homeId, userId);
     }
 
+    private mapRecurrenceConfiguration(
+        series: {
+            id: string;
+            frequencia: "WEEKLY" | "MONTHLY" | "YEARLY";
+            data_inicio: Date;
+            data_fim: Date | null;
+            proxima_data: Date;
+            encerrada_manualmente: boolean;
+            bloqueada_em: Date | null;
+            motivo_bloqueio: string | null;
+            descricao: string;
+            valor_total: { toFixed: (digits: number) => string };
+            estrategia_rateio: "IGUALITARIO" | "PERSONALIZADO" | "PERCENTUAL";
+            rateio_personalizado: unknown;
+            escopo: "CASA" | "INDIVIDUAL";
+        },
+        canManage: boolean
+    ) {
+        const endDate = series.data_fim?.toISOString().slice(0, 10) ?? null;
+        const nextDate = series.proxima_data.toISOString().slice(0, 10);
+        return {
+            id: series.id,
+            frequency: series.frequencia,
+            startDate: series.data_inicio.toISOString().slice(0, 10),
+            endDate,
+            occurrenceDate: null,
+            status: series.encerrada_manualmente
+                ? "ENDED"
+                : series.bloqueada_em
+                  ? "BLOCKED"
+                  : endDate && nextDate > endDate
+                    ? "ENDED"
+                    : "ACTIVE",
+            manuallyEnded: series.encerrada_manualmente,
+            canManage,
+            description: series.descricao,
+            amount: series.valor_total.toFixed(2),
+            allocationStrategy: series.estrategia_rateio,
+            allocations: canManage ? series.rateio_personalizado : null,
+            ...(canManage && series.bloqueada_em ? { blockedReason: series.motivo_bloqueio } : {}),
+        };
+    }
+
     private mapExpense(
         expense: {
             id: string;
@@ -723,6 +853,21 @@ export class ExpensesService {
                 valor_devido: { toFixed: (decimalPlaces: number) => string };
                 participacao: { usuario: { nome: string; apelido: string | null } };
             }[];
+            data_ocorrencia_original?: Date | null;
+            recorrencia?: {
+                id: string;
+                descricao: string;
+                valor_total: { toFixed: (digits: number) => string };
+                estrategia_rateio: "IGUALITARIO" | "PERSONALIZADO" | "PERCENTUAL";
+                rateio_personalizado: unknown;
+                frequencia: "WEEKLY" | "MONTHLY" | "YEARLY";
+                data_inicio: Date;
+                data_fim: Date | null;
+                proxima_data: Date;
+                encerrada_manualmente: boolean;
+                bloqueada_em: Date | null;
+                motivo_bloqueio: string | null;
+            } | null;
         },
         canEdit = true
     ) {
@@ -739,6 +884,42 @@ export class ExpensesService {
             sourceLabel: expense.subgrupo?.nome ?? expense.casa?.nome ?? "Casa",
             totalAmount: expense.valor_total.toFixed(2),
             canEdit,
+            recurrence: expense.recorrencia
+                ? (() => {
+                      const series = expense.recorrencia!;
+                      const endDate = series.data_fim?.toISOString().slice(0, 10) ?? null;
+                      const nextDate = series.proxima_data.toISOString().slice(0, 10);
+                      const status = series.encerrada_manualmente
+                          ? "ENDED"
+                          : series.bloqueada_em
+                            ? "BLOCKED"
+                            : endDate && nextDate > endDate
+                              ? "ENDED"
+                              : "ACTIVE";
+                      return {
+                          id: series.id,
+                          allocationStrategy: series.estrategia_rateio,
+                          allocations: canEdit ? series.rateio_personalizado : null,
+                          ...(canEdit
+                              ? {
+                                    description: series.descricao,
+                                    amount: series.valor_total.toFixed(2),
+                                }
+                              : {}),
+                          frequency: series.frequencia,
+                          startDate: series.data_inicio.toISOString().slice(0, 10),
+                          endDate,
+                          occurrenceDate:
+                              expense.data_ocorrencia_original?.toISOString().slice(0, 10) ?? null,
+                          status,
+                          manuallyEnded: series.encerrada_manualmente,
+                          canManage: canEdit,
+                          ...(canEdit && series.bloqueada_em
+                              ? { blockedReason: series.motivo_bloqueio }
+                              : {}),
+                      };
+                  })()
+                : null,
             paidBy: expense.participacao
                 ? expense.participacao.usuario.apelido || expense.participacao.usuario.nome
                 : null,

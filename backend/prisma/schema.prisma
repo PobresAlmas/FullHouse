@@ -66,6 +66,7 @@ model casa {
   convite_casa            convite_casa[]
   definicao_tarefa        definicao_tarefa[]
   despesa                 despesa[]
+  recorrencias_despesa    recorrencia_despesa[]
   fundo_reserva           fundo_reserva?
   item_despensa           item_despensa[]
   categoria_despensa      categoria_despensa[]
@@ -246,6 +247,8 @@ model despesa {
   usuario_id               String?                   @db.Uuid
   criado_por_usuario_id    String?                   @db.Uuid
   subgrupo_id              String?                   @db.Uuid
+  recorrencia_id           String?                   @db.Uuid
+  data_ocorrencia_original DateTime?                 @db.Date
   descricao                String                    @db.VarChar(255)
   valor_total              Decimal                   @db.Decimal(12, 2)
   tipo                     tipo_despesa_enum
@@ -265,8 +268,44 @@ model despesa {
   lancamento_financeiro    lancamento_financeiro[]
   lembrete                 lembrete[]
   rateio_despesa           rateio_despesa[]
+  recorrencia              recorrencia_despesa?      @relation(fields: [recorrencia_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
+  @@unique([recorrencia_id, data_ocorrencia_original], map: "uq_despesa_recorrencia_data_original")
   @@index([casa_id], map: "idx_despesa_casa")
+}
+
+model recorrencia_despesa {
+  id                     String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  escopo                 escopo_despesa_enum
+  casa_id                String?                 @db.Uuid
+  usuario_id             String?                 @db.Uuid
+  criado_por_usuario_id  String                  @db.Uuid
+  responsavel_usuario_id String?                 @db.Uuid
+  subgrupo_id            String?                 @db.Uuid
+  descricao              String                  @db.VarChar(255)
+  valor_total            Decimal                 @db.Decimal(12, 2)
+  estrategia_rateio      estrategia_rateio_enum
+  rateio_personalizado   Json?
+  frequencia             frequencia_despesa_enum
+  data_inicio            DateTime                @db.Date
+  data_fim               DateTime?               @db.Date
+  proxima_data           DateTime                @db.Date
+  proximo_indice         Int                     @default(1)
+  encerrada_em           DateTime?               @db.Timestamptz(6)
+  encerrada_manualmente  Boolean                 @default(false)
+  bloqueada_em           DateTime?               @db.Timestamptz(6)
+  motivo_bloqueio        String?                 @db.VarChar(80)
+  criada_em              DateTime                @default(now()) @db.Timestamptz(6)
+  atualizada_em          DateTime                @updatedAt @db.Timestamptz(6)
+  casa                   casa?                   @relation(fields: [casa_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  usuario                usuario?                @relation("recorrencia_despesa_proprietario", fields: [usuario_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  criado_por             usuario                 @relation("recorrencia_despesa_criador", fields: [criado_por_usuario_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  responsavel            usuario?                @relation("recorrencia_despesa_responsavel", fields: [responsavel_usuario_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  subgrupo               subgrupo?               @relation(fields: [subgrupo_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  despesas               despesa[]
+
+  @@index([casa_id, encerrada_manualmente, proxima_data], map: "idx_recorrencia_despesa_casa_cursor")
+  @@index([usuario_id, encerrada_manualmente, proxima_data], map: "idx_recorrencia_despesa_usuario_cursor")
 }
 
 model fila_rodizio {
@@ -787,51 +826,55 @@ model solicitacao_troca_tarefa {
 }
 
 model subgrupo {
-  id                         String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  casa_id                    String              @db.Uuid
-  nome                       String              @db.VarChar(150)
-  criado_por_participacao_id String              @db.Uuid
-  excluido_em                DateTime?           @db.Timestamptz(6)
+  id                         String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  casa_id                    String                @db.Uuid
+  nome                       String                @db.VarChar(150)
+  criado_por_participacao_id String                @db.Uuid
+  excluido_em                DateTime?             @db.Timestamptz(6)
   conversa                   conversa?
   despesa                    despesa[]
+  recorrencias_despesa       recorrencia_despesa[]
   membro_subgrupo            membro_subgrupo[]
   proposta_regra             proposta_regra[]
   regra_convivencia          regra_convivencia[]
-  casa                       casa                @relation(fields: [casa_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  participacao               participacao        @relation(fields: [criado_por_participacao_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  casa                       casa                  @relation(fields: [casa_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  participacao               participacao          @relation(fields: [criado_por_participacao_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model usuario {
-  id                              String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  codigo_pessoal                  String                        @unique @db.Char(6)
-  nome                            String                        @db.VarChar(150)
-  apelido                         String?                       @db.VarChar(100)
-  email                           String                        @unique @db.Citext
-  senha_hash                      String                        @db.VarChar(255)
-  falhas_login                    Int                           @default(0)
-  login_bloqueado_ate             DateTime?                     @db.Timestamptz(6)
-  foto_url                        String?                       @db.VarChar(500)
-  cor_avatar                      String                        @default("#e8f3e8") @db.VarChar(7)
-  status_moradia                  status_moradia_enum           @default(PROCURANDO)
-  anonimizado_em                  DateTime?                     @db.Timestamptz(6)
-  excluido_em                     DateTime?                     @db.Timestamptz(6)
-  casa                            casa[]
-  convite_casa                    convite_casa[]
-  comprovante_pagamento           comprovante_pagamento[]
-  definicao_tarefa                definicao_tarefa[]
-  despesa                         despesa[]
-  despesas_criadas                despesa[]                     @relation("despesa_criador")
-  instancia_tarefa                instancia_tarefa[]
-  interesse_anuncio               interesse_anuncio[]
-  lembrete                        lembrete[]
-  mensagem_negociacao_anuncio     mensagem_negociacao_anuncio[]
-  notificacao                     notificacao[]
-  participacao                    participacao[]
-  preferencia_residencia          preferencia_residencia[]
-  password_reset                  password_reset[]
-  item_lista_compras_dono         item_lista_compras[]          @relation("item_lista_compras_dono")
-  item_lista_compras_comprado_por item_lista_compras[]          @relation("item_lista_compras_comprado_por")
+  id                                String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  codigo_pessoal                    String                        @unique @db.Char(6)
+  nome                              String                        @db.VarChar(150)
+  apelido                           String?                       @db.VarChar(100)
+  email                             String                        @unique @db.Citext
+  senha_hash                        String                        @db.VarChar(255)
+  falhas_login                      Int                           @default(0)
+  login_bloqueado_ate               DateTime?                     @db.Timestamptz(6)
+  foto_url                          String?                       @db.VarChar(500)
+  cor_avatar                        String                        @default("#e8f3e8") @db.VarChar(7)
+  status_moradia                    status_moradia_enum           @default(PROCURANDO)
+  anonimizado_em                    DateTime?                     @db.Timestamptz(6)
+  excluido_em                       DateTime?                     @db.Timestamptz(6)
+  casa                              casa[]
+  convite_casa                      convite_casa[]
+  comprovante_pagamento             comprovante_pagamento[]
+  definicao_tarefa                  definicao_tarefa[]
+  despesa                           despesa[]
+  recorrencias_despesa_proprietario recorrencia_despesa[]         @relation("recorrencia_despesa_proprietario")
+  recorrencias_despesa_criadas      recorrencia_despesa[]         @relation("recorrencia_despesa_criador")
+  recorrencias_despesa_responsavel  recorrencia_despesa[]         @relation("recorrencia_despesa_responsavel")
+  despesas_criadas                  despesa[]                     @relation("despesa_criador")
+  instancia_tarefa                  instancia_tarefa[]
+  interesse_anuncio                 interesse_anuncio[]
+  lembrete                          lembrete[]
+  mensagem_negociacao_anuncio       mensagem_negociacao_anuncio[]
+  notificacao                       notificacao[]
+  participacao                      participacao[]
+  preferencia_residencia            preferencia_residencia[]
+  password_reset                    password_reset[]
+  item_lista_compras_dono           item_lista_compras[]          @relation("item_lista_compras_dono")
+  item_lista_compras_comprado_por   item_lista_compras[]          @relation("item_lista_compras_comprado_por")
 }
 
 model password_reset {
@@ -871,6 +914,12 @@ model voto_proposta_regra {
 enum escopo_despesa_enum {
   CASA
   INDIVIDUAL
+}
+
+enum frequencia_despesa_enum {
+  WEEKLY
+  MONTHLY
+  YEARLY
 }
 
 enum escopo_regra_enum {

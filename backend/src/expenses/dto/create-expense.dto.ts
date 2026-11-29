@@ -33,7 +33,23 @@ export class ExpenseAllocationDto {
     amount!: string;
 }
 
-export class CreateExpenseDto {
+export enum ExpenseRecurrenceFrequency {
+    WEEKLY = "WEEKLY",
+    MONTHLY = "MONTHLY",
+    YEARLY = "YEARLY",
+}
+
+export class ExpenseRecurrenceDto {
+    @IsEnum(ExpenseRecurrenceFrequency, { message: "Selecione uma frequência válida." })
+    frequency!: ExpenseRecurrenceFrequency;
+
+    @IsOptional()
+    @IsDateString({ strict: true }, { message: "Informe uma data final válida." })
+    @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "Informe a data final no formato AAAA-MM-DD." })
+    endDate?: string | null;
+}
+
+export class ExpenseFieldsDto {
     @IsOptional()
     @IsEnum(ExpenseScope, { message: "Selecione Pessoal ou Casa." })
     scope?: ExpenseScope;
@@ -77,4 +93,11 @@ export class CreateExpenseDto {
 
     @IsEnum(ExpensePaymentStatus, { message: "Selecione Pendente ou Pago." })
     paymentStatus!: ExpensePaymentStatus;
+}
+
+export class CreateExpenseDto extends ExpenseFieldsDto {
+    @IsOptional()
+    @ValidateNested()
+    @Type(() => ExpenseRecurrenceDto)
+    recurrence?: ExpenseRecurrenceDto | null;
 }

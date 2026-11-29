@@ -74,6 +74,10 @@ export class UpdateTaskDto {
     periodicity?: TaskPeriodicity;
 
     @IsOptional()
+    @IsDateString()
+    recurrenceEndAt?: string | null;
+
+    @IsOptional()
     @IsInt()
     @Min(0)
     @Max(43200)

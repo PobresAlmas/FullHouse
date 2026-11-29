@@ -1,3 +1,3 @@
-import { CreateExpenseDto } from "./create-expense.dto.js";
+import { ExpenseFieldsDto } from "./create-expense.dto.js";
 
-export class UpdateExpenseDto extends CreateExpenseDto {}
+export class UpdateExpenseDto extends ExpenseFieldsDto {}

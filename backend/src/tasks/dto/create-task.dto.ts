@@ -89,6 +89,10 @@ export class CreateTaskDto {
     periodicity?: TaskPeriodicity;
 
     @IsOptional()
+    @IsDateString({}, { message: "Informe uma data final de repetição válida." })
+    recurrenceEndAt?: string | null;
+
+    @IsOptional()
     @IsInt()
     @Min(0)
     @Max(43200)

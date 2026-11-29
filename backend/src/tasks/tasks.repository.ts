@@ -43,8 +43,8 @@ function dateOnly(value: Date) {
     return new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()));
 }
 
-function recurrenceRule(repeats: boolean) {
-    return { repeats };
+function recurrenceRule(repeats: boolean, endAt?: string | null) {
+    return { repeats, ...(repeats && endAt ? { endAt } : {}) };
 }
 
 @Injectable()
@@ -139,10 +139,14 @@ export class TasksRepository {
                     periodicidade: data.repeats
                         ? (data.periodicity ?? TaskPeriodicity.SEMANAL)
                         : TaskPeriodicity.PERSONALIZADA,
-                    regra_recorrencia: recurrenceRule(data.repeats ?? false),
+                    regra_recorrencia: recurrenceRule(data.repeats ?? false, data.recurrenceEndAt),
                     tipo_atribuicao: TaskAssignmentType.FIXA,
                     data_inicio: dateOnly(dueAt),
-                    data_fim: data.repeats ? null : dateOnly(dueAt),
+                    data_fim: data.repeats
+                        ? data.recurrenceEndAt
+                            ? dateOnly(dateFromIso(data.recurrenceEndAt))
+                            : null
+                        : dateOnly(dueAt),
                 },
             });
             const instance = await transaction.instancia_tarefa.create({
@@ -178,9 +182,15 @@ export class TasksRepository {
             : (existing.prazo_limite ?? existing.data_prevista);
         const recurrence = existing.definicao_tarefa.regra_recorrencia as {
             repeats?: boolean;
+            endAt?: string | null;
         } | null;
         const repeats = data.repeats ?? recurrence?.repeats ?? false;
         const periodicity = data.periodicity ?? existing.definicao_tarefa.periodicidade;
+        const recurrenceEndAt = repeats
+            ? data.recurrenceEndAt !== undefined
+                ? data.recurrenceEndAt
+                : (recurrence?.endAt ?? null)
+            : null;
         await this.prisma.$transaction(async (transaction) => {
             await transaction.definicao_tarefa.update({
                 where: { id: existing.definicao_tarefa_id },
@@ -190,11 +200,18 @@ export class TasksRepository {
                     ...(data.tags !== undefined ? { tags: data.tags } : {}),
                     ...(data.color !== undefined ? { cor: data.color } : {}),
                     ...(data.visibility !== undefined ? { visibilidade: data.visibility } : {}),
-                    ...(data.repeats !== undefined || data.periodicity !== undefined
+                    ...(data.repeats !== undefined ||
+                    data.periodicity !== undefined ||
+                    data.recurrenceEndAt !== undefined ||
+                    data.dueAt !== undefined
                         ? {
                               periodicidade: repeats ? periodicity : TaskPeriodicity.PERSONALIZADA,
-                              regra_recorrencia: recurrenceRule(repeats),
-                              data_fim: repeats ? null : dateOnly(dueAt),
+                              regra_recorrencia: recurrenceRule(repeats, recurrenceEndAt),
+                              data_fim: repeats
+                                  ? recurrenceEndAt
+                                      ? dateOnly(dateFromIso(recurrenceEndAt))
+                                      : null
+                                  : dateOnly(dueAt),
                           }
                         : {}),
                 },
@@ -317,14 +334,18 @@ export class TasksRepository {
                         ? (data.periodicity ?? TaskPeriodicity.SEMANAL)
                         : TaskPeriodicity.PERSONALIZADA,
                     intervalo_dias: null,
-                    regra_recorrencia: recurrenceRule(repeats),
+                    regra_recorrencia: recurrenceRule(repeats, data.recurrenceEndAt),
                     tipo_atribuicao: data.assignmentType ?? TaskAssignmentType.FIXA,
                     responsavel_fixo_participacao_id:
                         data.assignmentType === TaskAssignmentType.RODIZIO
                             ? null
                             : (assignee?.id ?? null),
                     data_inicio: dateOnly(dueAt),
-                    data_fim: repeats ? null : dateOnly(dueAt),
+                    data_fim: repeats
+                        ? data.recurrenceEndAt
+                            ? dateOnly(dateFromIso(data.recurrenceEndAt))
+                            : null
+                        : dateOnly(dueAt),
                 },
             });
             if (data.assignmentType === TaskAssignmentType.RODIZIO && data.assigneeIds?.length) {
@@ -377,9 +398,15 @@ export class TasksRepository {
             : (existing.prazo_limite ?? existing.data_prevista);
         const recurrence = existing.definicao_tarefa.regra_recorrencia as {
             repeats?: boolean;
+            endAt?: string | null;
         } | null;
         const repeats = data.repeats ?? recurrence?.repeats ?? false;
         const periodicity = data.periodicity ?? existing.definicao_tarefa.periodicidade;
+        const recurrenceEndAt = repeats
+            ? data.recurrenceEndAt !== undefined
+                ? data.recurrenceEndAt
+                : (recurrence?.endAt ?? null)
+            : null;
         const title = data.title ?? existing.definicao_tarefa.titulo;
         const assignmentType = data.assignmentType ?? existing.definicao_tarefa.tipo_atribuicao;
         const rotationIds = data.assigneeIds;
@@ -410,12 +437,19 @@ export class TasksRepository {
                                       : null,
                           }
                         : {}),
-                    ...(data.repeats !== undefined || data.periodicity !== undefined
+                    ...(data.repeats !== undefined ||
+                    data.periodicity !== undefined ||
+                    data.recurrenceEndAt !== undefined ||
+                    data.dueAt !== undefined
                         ? {
                               periodicidade: repeats ? periodicity : TaskPeriodicity.PERSONALIZADA,
                               intervalo_dias: null,
-                              regra_recorrencia: recurrenceRule(repeats),
-                              data_fim: repeats ? null : dateOnly(dueAt),
+                              regra_recorrencia: recurrenceRule(repeats, recurrenceEndAt),
+                              data_fim: repeats
+                                  ? recurrenceEndAt
+                                      ? dateOnly(dateFromIso(recurrenceEndAt))
+                                      : null
+                                  : dateOnly(dueAt),
                           }
                         : {}),
                     ...(data.dueAt !== undefined && !repeats

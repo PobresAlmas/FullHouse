@@ -4,6 +4,7 @@ import type { FormEvent } from "react";
 import { Bell, Check, X } from "lucide-react";
 import type { TaskMember, TaskPeriodicity, TaskAssignmentType } from "../api/tasks.api";
 import { inputClass, periodicityLabels, type TaskFormState } from "../lib/tasks.utils";
+import { recurrenceEndDateError } from "../lib/tasks.utils";
 export function TaskModal({
     form,
     members,
@@ -25,6 +26,9 @@ export function TaskModal({
     onClose: () => void;
     onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
+    const recurrenceError = form.repeats
+        ? recurrenceEndDateError(form.dueAt, form.recurrenceEndAt)
+        : "";
     return (
         <div
             className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/30 p-4"
@@ -215,6 +219,43 @@ export function TaskModal({
                                 </SystemSelect>
                             </label>
                         </div>
+                        {form.repeats && (
+                            <div className="grid gap-1">
+                                <label
+                                    htmlFor="task-recurrence-end-at"
+                                    className="grid gap-1.5 text-[11px] font-medium"
+                                >
+                                    Repetir até (opcional)
+                                    <input
+                                        id="task-recurrence-end-at"
+                                        type="date"
+                                        value={form.recurrenceEndAt}
+                                        min={form.dueAt ? form.dueAt.slice(0, 10) : undefined}
+                                        onChange={(event) =>
+                                            onChange("recurrenceEndAt", event.target.value)
+                                        }
+                                        aria-invalid={Boolean(recurrenceError)}
+                                        aria-describedby="task-recurrence-end-help task-recurrence-end-error"
+                                        className={inputClass}
+                                    />
+                                </label>
+                                <p
+                                    id="task-recurrence-end-help"
+                                    className="text-[10px] font-normal text-[#625c66]"
+                                >
+                                    Deixe em branco para repetir sem data final.
+                                </p>
+                                {recurrenceError && (
+                                    <p
+                                        id="task-recurrence-end-error"
+                                        role="alert"
+                                        className="text-[10px] font-medium text-red-700"
+                                    >
+                                        {recurrenceError}
+                                    </p>
+                                )}
+                            </div>
+                        )}
                         <label className="flex items-center gap-3 rounded-lg bg-[#e9e8e8] px-3 py-2.5 text-[11px]">
                             <Bell size={16} className="shrink-0" />
                             <span className="flex-1">

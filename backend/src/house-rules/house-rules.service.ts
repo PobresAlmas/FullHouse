@@ -41,6 +41,13 @@ export class HouseRulesService {
         return this.mapRule(rule);
     }
 
+    async remove(residenceId: string, ruleId: string, userId: string) {
+        await this.residenceAccess.requireManager(residenceId, userId);
+        const removed = await this.repository.revoke(residenceId, ruleId);
+        if (!removed.count) throw new NotFoundException("A regra não está disponível.");
+        return { success: true };
+    }
+
     private mapRule(rule: HouseRuleRecord) {
         const creator =
             rule.participacao_regra_convivencia_criada_por_participacao_idToparticipacao.usuario;

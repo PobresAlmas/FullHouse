@@ -16,6 +16,7 @@ describe("task DTO validation", () => {
             assignmentType: TaskAssignmentType.FIXA,
             repeats: true,
             periodicity: TaskPeriodicity.SEMANAL,
+            recurrenceEndAt: "2026-12-15T02:59:59.999Z",
             reminderMinutesBefore: 30,
         });
 
@@ -61,6 +62,14 @@ describe("task DTO validation", () => {
             assigneeIds: [memberId, "not-a-uuid"],
             reminderMinutesBefore: -1,
         });
+
+        await expect(validate(valid)).resolves.toHaveLength(0);
+        await expect(validate(invalid)).resolves.not.toHaveLength(0);
+    });
+
+    it("accepts a null recurrence end date and rejects invalid date values", async () => {
+        const valid = plainToInstance(UpdateTaskDto, { recurrenceEndAt: null });
+        const invalid = plainToInstance(UpdateTaskDto, { recurrenceEndAt: "not-a-date" });
 
         await expect(validate(valid)).resolves.toHaveLength(0);
         await expect(validate(invalid)).resolves.not.toHaveLength(0);

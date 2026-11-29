@@ -104,6 +104,7 @@ describe("TasksService business rules", () => {
                 dueAt: dueAt.toISOString(),
                 periodicity: TaskPeriodicity.PERSONALIZADA,
                 repeats: false,
+                recurrenceEndAt: null,
                 reminderAt: "2099-10-20T17:30:00.000Z",
                 status: "PENDENTE",
                 completedAt: null,
@@ -159,6 +160,40 @@ describe("TasksService business rules", () => {
         ).rejects.toBeInstanceOf(BadRequestException);
 
         expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    it("rejects a recurrence end before the first due date", async () => {
+        await expect(
+            service.create(
+                residenceId,
+                {
+                    title: "Limpar cozinha",
+                    dueAt: dueAt.toISOString(),
+                    repeats: true,
+                    periodicity: TaskPeriodicity.DIARIA,
+                    recurrenceEndAt: "2099-10-20T17:59:59.999Z",
+                },
+                userId
+            )
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    it("rejects an edit that moves the first due date beyond a saved end date", async () => {
+        repository.findTask.mockResolvedValue(
+            makeTask({
+                definicao_tarefa: {
+                    ...makeTask().definicao_tarefa,
+                    periodicidade: TaskPeriodicity.DIARIA,
+                    regra_recorrencia: { repeats: true, endAt: "2099-10-21T17:59:59.999Z" },
+                },
+            })
+        );
+
+        await expect(
+            service.update(residenceId, taskId, { dueAt: "2099-10-21T18:00:00.000Z" }, userId)
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(repository.update).not.toHaveBeenCalled();
     });
 
     it("rejects an assignee who is not an active member of the residence", async () => {

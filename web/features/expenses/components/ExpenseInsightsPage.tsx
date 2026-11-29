@@ -10,7 +10,9 @@ import {
     Check,
     ChevronDown,
     CircleAlert,
+    Download,
     Filter,
+    Home,
     SlidersHorizontal,
     Wallet,
 } from "lucide-react";
@@ -550,7 +552,23 @@ export default function ExpenseInsightsPage() {
     }
 
     return (
-        <main className="mx-auto max-w-[1500px] space-y-5 p-5 md:p-[30px]">
+        <main className="print-report mx-auto max-w-[1500px] space-y-5 p-5 md:p-[30px]">
+            <div className="print-report-brand" aria-hidden="true">
+                <span className="print-report-mark">
+                    <Home size={17} strokeWidth={2.4} />
+                </span>
+                <span className="print-report-name">FullHouse</span>
+                <span className="print-report-label">Insights financeiros</span>
+            </div>
+            <p className="print-report-context">
+                {filters && `Período: ${formatDate(filters.from)} a ${formatDate(filters.to)}`}
+                {filters?.participationId &&
+                    ` · Morador: ${residentOptions.find((member) => member.id === filters.participationId)?.name ?? "Selecionado"}`}
+                {filters?.subgroupId &&
+                    ` · Subgrupo: ${subgroups.find((subgroup) => subgroup.id === filters.subgroupId)?.name ?? "Selecionado"}`}
+                {filters?.status !== "ALL" &&
+                    ` · Situação: ${filters?.status === "PAID" ? "Pagas" : filters?.status === "OVERDUE" ? "Atrasadas" : "Pendentes"}`}
+            </p>
             <header className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <Link
@@ -564,10 +582,26 @@ export default function ExpenseInsightsPage() {
                         Compare as cotas da casa e acompanhe as pendências de {home.name}.
                     </p>
                 </div>
-                <p className="text-xs text-muted-foreground">Visão da casa</p>
+                <div className="flex items-center gap-3">
+                    <p className="text-xs text-muted-foreground">Visão da casa</p>
+                    <button
+                        type="button"
+                        onClick={() => window.print()}
+                        disabled={
+                            loading ||
+                            !insights ||
+                            Boolean(filters?.from && filters.to && filters.from > filters.to)
+                        }
+                        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2 text-sm font-semibold text-foreground shadow-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                        <Download size={16} aria-hidden="true" />
+                        Exportar PDF
+                    </button>
+                </div>
             </header>
 
             <section
+                data-print-hide
                 aria-label="Filtros dos Insights"
                 className="rounded-xl border border-[#ded6e2] bg-white p-4 shadow-sm"
             >
@@ -672,7 +706,10 @@ export default function ExpenseInsightsPage() {
                 )}
             </section>
 
-            <details className="group rounded-xl border border-[#ded6e2] bg-white shadow-sm">
+            <details
+                data-print-hide
+                className="group rounded-xl border border-[#ded6e2] bg-white shadow-sm"
+            >
                 <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 rounded-xl p-4 text-sm font-semibold text-[#29252d] outline-none focus-visible:ring-2 focus-visible:ring-[#4e812f] focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden">
                     <span className="inline-flex items-center gap-2">
                         <SlidersHorizontal size={17} className="text-[#4e812f]" />

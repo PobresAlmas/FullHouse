@@ -57,6 +57,33 @@ export interface Expense {
     allocations?: ExpenseAllocation[];
     allocationStrategy?: "IGUALITARIO" | "PERSONALIZADO";
     proofs?: { id: string; url: string; type: "IMAGEM" | "PDF" }[];
+    recurrence?: ExpenseRecurrence | null;
+}
+
+export type ExpenseRecurrenceFrequency = "WEEKLY" | "MONTHLY" | "YEARLY";
+
+export interface ExpenseRecurrence {
+    id: string;
+    frequency: ExpenseRecurrenceFrequency;
+    startDate: string;
+    endDate: string | null;
+    occurrenceDate: string | null;
+    status: "ACTIVE" | "ENDED" | "BLOCKED";
+    manuallyEnded: boolean;
+    canManage: boolean;
+    blockedReason?: string | null;
+    description?: string;
+    amount?: string;
+    allocationStrategy?: "IGUALITARIO" | "PERSONALIZADO" | "PERCENTUAL";
+    allocations?: ExpenseAllocationInput[] | null;
+}
+
+export interface ExpenseRecurrenceUpdate {
+    description?: string;
+    amount?: string;
+    endDate?: string | null;
+    allocations?: ExpenseAllocationInput[] | null;
+    assumeResponsibility?: boolean;
 }
 
 export interface ExpenseReminderInput {
@@ -150,6 +177,7 @@ export interface CreateExpenseInput {
     paymentStatus: "PENDING" | "PAID";
     scope?: ExpenseScope;
     allocations?: ExpenseAllocationInput[];
+    recurrence?: { frequency: ExpenseRecurrenceFrequency; endDate?: string | null } | null;
 }
 
 export async function getExpenseSubgroups(): Promise<ExpenseSubgroup[]> {
@@ -238,6 +266,18 @@ export async function createExpense(data: CreateExpenseInput): Promise<Expense> 
 export async function updateExpense(id: string, data: CreateExpenseInput): Promise<Expense> {
     const response = await api.put<Expense>(`/expenses/${id}`, data);
     return response.data;
+}
+
+export async function updateExpenseRecurrence(
+    id: string,
+    data: ExpenseRecurrenceUpdate
+): Promise<ExpenseRecurrence> {
+    const response = await api.patch<ExpenseRecurrence>(`/expenses/recurrences/${id}`, data);
+    return response.data;
+}
+
+export async function endExpenseRecurrence(id: string): Promise<void> {
+    await api.delete(`/expenses/recurrences/${id}`);
 }
 
 export async function deleteExpense(id: string): Promise<void> {
