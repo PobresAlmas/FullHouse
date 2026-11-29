@@ -1,0 +1,40 @@
+@startuml
+!include activity-style.iuml
+title Atualizar Minha conta
+
+|Usuário|
+start
+:Acessar Configurações > Minha conta;
+|Sistema|
+:Carregar dados e avatar da conta autenticada;
+|Usuário|
+while () is ([editar a conta])
+  if () then ([dados pessoais])
+    :Editar nome, apelido ou e-mail;
+    if () then ([mudar e-mail ou senha])
+      :Digitar senha atual e, ao trocar a senha,
+informar e confirmar a nova;
+    endif
+    :Clicar em Salvar alterações;
+  else ([aparência do avatar])
+    if () then ([foto])
+      :Selecionar arquivo e conferir a prévia;
+      :Clicar em Salvar foto;
+    else ([cor do avatar])
+      :Escolher uma cor na paleta,
+quando não há foto;
+    endif
+  endif
+  |Sistema|
+  :Validar os dados da operação selecionada;
+  :Verificar senha atual e confirmação quando exigidas,
+imagem PNG ou JPG de até 5 MB, ou cor permitida;
+  if () then ([alteração aceita])
+    :Salvar a alteração e atualizar os dados da sessão;
+  else ([alteração rejeitada])
+    :Exibir erro e permitir nova tentativa;
+  endif
+  |Usuário|
+endwhile ([encerrar])
+stop
+@enduml

@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -241,19 +242,13 @@ export function RoomNegotiationPage() {
                 <AppSidebar activeSection="rooms" />
             </div>
             <div className="min-w-0 flex-1 md:flex md:h-screen md:min-h-0 md:flex-col md:overflow-hidden">
-                <AppPageHeader
-                    greetingName={name}
-                    subtitle="Negociação de quarto"
-                    settingsHref="/settings"
-                />
+                <AppPageHeader greetingName={name} subtitle="Negociação de quarto" />
                 <main className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col p-5 md:overflow-hidden md:p-8">
                     <Link href="/rooms" className="text-sm text-[#315f35] underline">
                         Voltar para quartos
                     </Link>
                     {loading ? (
-                        <p role="status" className="py-12 text-center text-sm">
-                            Carregando conversa...
-                        </p>
+                        <LoadingPlaceholder label="Carregando conversa..." />
                     ) : error && !negotiation ? (
                         <p
                             role="alert"

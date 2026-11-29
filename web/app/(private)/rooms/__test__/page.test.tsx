@@ -49,6 +49,7 @@ describe("RoomsRoute", () => {
         render(<RoomsRoute />);
 
         expect(await screen.findByTestId("rooms-page")).toBeInTheDocument();
+        expect(screen.queryByRole("status")).not.toBeInTheDocument();
     });
 
     it("redirects anonymous visitors without rendering a guest greeting", async () => {

@@ -300,6 +300,15 @@ describe("HomePage", () => {
         await selectSystemOption(user, selector, otherResidence.name);
         await waitFor(() => expect(getTasks).toHaveBeenCalledWith(otherResidence.id));
         expect(screen.getByText("Casa da Praia", { selector: "p" })).toBeInTheDocument();
+
+        const personal = screen.getByRole("button", { name: "Pessoal" });
+        await user.click(personal);
+        expect(personal).toHaveAttribute("aria-pressed", "true");
+        expect(selector).toHaveAttribute("data-active", "false");
+
+        await selectSystemOption(user, selector, otherResidence.name);
+        expect(personal).toHaveAttribute("aria-pressed", "false");
+        expect(selector).toHaveAttribute("data-active", "true");
     });
 
     it("discards the previous residence data after a new residence query is denied", async () => {

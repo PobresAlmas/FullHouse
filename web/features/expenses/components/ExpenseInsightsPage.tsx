@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
@@ -501,9 +502,7 @@ export default function ExpenseInsightsPage() {
     if (initialLoading) {
         return (
             <main className="mx-auto max-w-[1500px] p-5 md:p-[30px]">
-                <p role="status" className="text-sm text-[#77717c]">
-                    Carregando Insights financeiros…
-                </p>
+                <LoadingPlaceholder label="Carregando Insights financeiros…" />
             </main>
         );
     }

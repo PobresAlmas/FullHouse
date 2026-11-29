@@ -1,6 +1,7 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { CalendarClock, CheckCircle2, History, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AppPageHeader } from "@/components/layout/AppPageHeader";
@@ -37,6 +38,8 @@ export default function MeetingsPage() {
     const [residences, setResidences] = useState<Residence[]>([]);
     const [residenceId, setResidenceId] = useState("");
     const [meetings, setMeetings] = useState<ResidenceMeeting[]>([]);
+    const [loading, setLoading] = useState(true);
+    const requestId = useRef(0);
     const [editing, setEditing] = useState<ResidenceMeeting | null>(null);
     const [meetingToDelete, setMeetingToDelete] = useState<ResidenceMeeting | null>(null);
     const [dateTime, setDateTime] = useState("");
@@ -80,11 +83,18 @@ export default function MeetingsPage() {
         return history.reverse();
     }
     const loadMeetings = useCallback(async (id: string) => {
+        const request = ++requestId.current;
         try {
-            setMeetings(await getMeetings(id));
+            const items = await getMeetings(id);
+            if (request !== requestId.current) return;
+            setMeetings(items);
             setError("");
         } catch {
-            setError("Não foi possível carregar as reuniões desta residência.");
+            if (request === requestId.current) {
+                setError("Não foi possível carregar as reuniões desta residência.");
+            }
+        } finally {
+            if (request === requestId.current) setLoading(false);
         }
     }, []);
     useEffect(() => {
@@ -95,16 +105,26 @@ export default function MeetingsPage() {
                     setResidences(items);
                     setResidenceId(items[0]?.id ?? "");
                     if (items[0]) void loadMeetings(items[0].id);
+                    else setLoading(false);
                 }
             })
-            .catch(() => setError("Não foi possível carregar suas residências."));
+            .catch(() => {
+                if (!active) return;
+                setError("Não foi possível carregar suas residências.");
+                setLoading(false);
+            });
         return () => {
             active = false;
+            requestId.current += 1;
         };
     }, [loadMeetings]);
 
     function changeResidence(id: string) {
+        if (id === residenceId || busy) return;
+        setLoading(true);
         setResidenceId(id);
+        setMeetings([]);
+        setError("");
         void loadMeetings(id);
     }
 
@@ -195,12 +215,14 @@ export default function MeetingsPage() {
                 <AppPageHeader
                     greetingName={user?.name ?? "Morador"}
                     residenceName={residence?.name}
+                    residencePending={loading && !residenceId}
                     subtitle="Organize encontros e acompanhe as confirmações dos moradores."
                     residenceControl={
                         <ResidenceSelector
                             residences={residences}
                             value={residenceId}
                             onChange={changeResidence}
+                            disabled={busy}
                         />
                     }
                 />
@@ -260,7 +282,8 @@ export default function MeetingsPage() {
                     aria-label="Lista de reuniões"
                     className="grid content-start gap-3 xl:grid-cols-2"
                 >
-                    {visibleMeetings.length === 0 && (
+                    {loading && <LoadingPlaceholder label="Carregando reuniões da casa…" />}
+                    {!loading && !error && visibleMeetings.length === 0 && (
                         <p className="rounded-xl border bg-white p-5 text-slate-600">
                             {meetings.length === 0
                                 ? "Ainda não há reuniões cadastradas."

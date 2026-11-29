@@ -1,0 +1,63 @@
+@startuml
+!include activity-style.iuml
+title Gerenciar anúncios da casa
+
+|Usuário|
+start
+:Acessar Configurações > Moradores;
+|Sistema|
+:Verificar participação ativa e carregar
+os anúncios abertos e fechados da casa;
+if () then ([participação válida])
+  :Exibir Anúncios da casa e as ações
+disponíveis para cada anúncio;
+else ([sem participação ativa])
+  :Impedir a consulta dos anúncios da casa;
+  stop
+endif
+|Usuário|
+:Selecionar um anúncio;
+if () then ([ver anúncio])
+  |Sistema|
+  :Mostrar detalhes e respeitar preferências
+de privacidade para os demais moradores;
+else ([gerenciar anúncio])
+  |Sistema|
+  :Verificar se o usuário é o autor ativo;
+  if () then ([autor ativo])
+    |Usuário|
+    if () then ([interessados])
+      :Consultar interessados no anúncio;
+      stop
+    endif
+    if () then ([editar])
+      :Revisar dados, fotos e convivência;
+      :Salvar alterações;
+    else ([excluir])
+      :Conferir confirmação de exclusão;
+      if () then ([cancelar])
+        :Voltar à lista;
+        stop
+      endif
+      :Confirmar exclusão;
+    endif
+    |Sistema|
+    :Validar autoria e dados da operação;
+    if () then ([operação aceita])
+      if () then ([edição])
+        :Salvar alterações no anúncio;
+      else ([exclusão])
+        :Excluir anúncio e histórico de negociação;
+        :Cancelar convites pendentes e avisar destinatários;
+      endif
+      :Atualizar a lista;
+    else ([operação rejeitada])
+      :Mostrar o erro;
+    endif
+  else ([sem acesso à gestão])
+    |Sistema|
+    :Bloquear edição, exclusão e acesso aos interessados;
+  endif
+endif
+stop
+@enduml

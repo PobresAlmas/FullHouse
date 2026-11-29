@@ -1,0 +1,15 @@
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam defaultFontName SansSerif
+skinparam roundCorner 8
+skinparam ArrowColor #222222
+skinparam swimlaneBorderColor black
+skinparam swimlaneTitleFontColor black
+skinparam activity {
+  BackgroundColor #F6F3C7
+  BorderColor #7F7E79
+  DiamondBackgroundColor #F6F3C7
+  DiamondBorderColor #7F7E79
+  StartColor #222222
+  EndColor #222222
+}

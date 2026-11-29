@@ -1,0 +1,47 @@
+@startuml
+!include activity-style.iuml
+title Consultar Insights financeiros
+
+|Usuário|
+start
+:Acessar Insights pelo Financeiro ou pelo menu;
+|Sistema|
+:Consultar as casas da conta autenticada;
+if () then ([há residência ativa])
+  :Selecionar casa e carregar filtros padrão;
+else ([sem residência ativa])
+  :Exibir estado sem casa;
+  stop
+endif
+|Usuário|
+while () is ([consultar Insights])
+  :Manter ou ajustar casa e filtros;
+  |Sistema|
+  :Validar participação, filtros e visibilidade das despesas;
+  if () then ([consulta autorizada])
+    :Buscar despesas residenciais e cotas visíveis
+pelo período de vencimento;
+    :Aplicar filtros de morador, subgrupo e situação da cota;
+    :Calcular totais, atrasos e comparativos
+por morador e mês de vencimento;
+    if () then ([há cotas para exibir])
+      :Exibir indicadores e gráficos. Sinalizar
+se há despesas legadas sem rateio;
+    else ([nenhuma cota retornada])
+      :Exibir estado vazio e sinalizar despesas
+sem rateio, quando houver;
+    endif
+  else ([falha de consulta])
+    :Informar falha ou falta de acesso;
+  endif
+  |Usuário|
+  if () then ([personalizar visualizações])
+    :Selecionar gráficos a exibir;
+    |Sistema|
+    :Aplicar a seleção e guardar preferência no navegador;
+  endif
+  |Usuário|
+  :Revisar os gráficos ou tentar novamente se houver falha;
+endwhile ([encerrar])
+stop
+@enduml

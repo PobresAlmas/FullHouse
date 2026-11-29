@@ -1,0 +1,54 @@
+@startuml
+!include activity-style.iuml
+title Convidar e entrar na casa pela negociação
+
+|Anunciante|
+start
+:Abrir a conversa e clicar em
+Enviar convite para a casa;
+|Sistema|
+:Validar anunciante, papel de líder ou administrador,
+interesse aceito e disponibilidade da vaga;
+if () then ([envio autorizado])
+  if () then ([já existe convite pendente e válido])
+    :Retornar o convite existente;
+  else ([novo convite])
+    :Criar convite pendente para a pessoa interessada
+com validade de sete dias e enviar notificação;
+  endif
+else ([envio bloqueado])
+  :Exibir erro sem criar convite;
+  stop
+endif
+|Pessoa convidada|
+:Abrir a conversa ou a notificação;
+:Selecionar Aceitar ou Recusar;
+|Sistema|
+:Validar destinatário e estado do convite;
+if () then ([destinatário correto e convite pendente])
+  if () then ([expirado])
+    :Registrar expiração e informar que o convite expirou;
+    stop
+  endif
+  if () then ([recusar])
+    :Registrar recusa e notificar o anunciante;
+    stop
+  endif
+  :Verificar casa e vaga ativas e confirmar
+que a pessoa não tem outra residência ativa;
+  if () then ([aceite permitido])
+    :Registrar aceite, criar participação como morador
+ou reutilizar participação ativa na mesma casa;
+    :Fechar a vaga e cancelar outros convites
+pendentes para o mesmo anúncio;
+    :Notificar o anunciante e as pessoas
+com convites cancelados;
+    :Atualizar a sessão e abrir a Home da casa;
+  else ([aceite bloqueado])
+    :Exibir erro sem criar participação;
+  endif
+else ([resposta não autorizada ou já registrada])
+  :Bloquear nova resposta ao convite;
+endif
+stop
+@enduml

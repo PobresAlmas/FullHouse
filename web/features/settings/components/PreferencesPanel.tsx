@@ -1,4 +1,5 @@
 "use client";
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { SystemSelect } from "@/components/ui/system-select";
 import { SystemSwitch } from "@/components/ui/system-switch";
 
@@ -59,8 +60,8 @@ export function PreferencesPanel({
     useEffect(() => setResidenceNameDraft(residenceName), [residenceName]);
     if (loading)
         return (
-            <section className={card} role="status">
-                Carregando preferências…
+            <section className={card}>
+                <LoadingPlaceholder label="Carregando preferências…" />
             </section>
         );
 

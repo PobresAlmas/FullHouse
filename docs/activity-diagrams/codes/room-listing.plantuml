@@ -1,0 +1,60 @@
+@startuml
+!include activity-style.iuml
+title Anunciar quarto
+
+|Usuário|
+start
+:Acessar Configurações > Moradores;
+|Sistema|
+:Verificar sessão, casa ativa e papel na casa;
+if () then ([líder ou administrador])
+  :Mostrar Anunciar quarto no cabeçalho;
+else ([sem permissão])
+  :Exibir a tela conforme o acesso disponível;
+  stop
+endif
+|Usuário|
+:Clicar em Anunciar quarto;
+|Sistema|
+:Abrir formulário da casa selecionada
+com cidade e bairro preenchidos;
+|Usuário|
+repeat
+  :Informar título, preço mensal, descrição,
+localidade, tipo e contato;
+  :Revisar a exibição pública de endereço
+completo e contato, ocultos por padrão;
+  :Escrever o perfil de convivência, revisar
+as regras que deseja incluir e indicar se aceita pets;
+  :Selecionar até oito fotos JPEG, PNG ou WebP,
+de até 8 MiB cada, se desejar;
+  if () then ([cancelar])
+    :Fechar o formulário;
+    stop
+  endif
+  :Clicar em Publicar anúncio;
+  |Sistema|
+  :Validar os campos e a seleção de fotos;
+  if () then ([dados válidos])
+    :Enviar fotos selecionadas ainda não enviadas;
+    if () then ([sem fotos ou envio concluído])
+      :Revalidar vínculo ativo e papel de gestão;
+      :Solicitar criação do anúncio para a casa;
+      if () then ([publicação concluída])
+        :Registrar anúncio aberto e atualizar
+Anúncios da casa com a confirmação;
+        stop
+      else ([publicação rejeitada])
+        :Exibir o erro da publicação;
+      endif
+    else ([falha no envio])
+      :Indicar a foto que falhou e manter
+as fotos já enviadas para a próxima tentativa;
+    endif
+  else ([dados ou fotos inválidos])
+    :Indicar o que precisa ser corrigido;
+  endif
+  |Usuário|
+repeat while () is ([corrigir ou tentar novamente]) not ([encerrar])
+stop
+@enduml

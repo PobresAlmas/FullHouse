@@ -99,7 +99,7 @@ export function AppSidebar({
     } | null>(null);
 
     useEffect(() => {
-        if (noResidence !== undefined || authLoading || !userId) return;
+        if (global || insideShell || noResidence !== undefined || authLoading || !userId) return;
         let active = true;
         let latestRequest = 0;
         const refreshMembership = async () => {
@@ -128,7 +128,7 @@ export function AppSidebar({
             active = false;
             window.removeEventListener(RESIDENCE_MEMBERSHIP_CHANGED_EVENT, refreshMembership);
         };
-    }, [authLoading, noResidence, userId]);
+    }, [authLoading, global, insideShell, noResidence, userId]);
 
     const hasNoResidence =
         noResidence ??

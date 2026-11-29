@@ -1,3 +1,4 @@
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { Minus, Package, Pencil, Plus, Trash2, UsersRound } from "lucide-react";
 import type { PantryItem, PantryMovementType } from "../api/pantry.api";
 import {
@@ -65,11 +66,8 @@ export function PantryItemsTable({
                     <tbody>
                         {loading ? (
                             <tr>
-                                <td
-                                    colSpan={7}
-                                    className="px-5 py-12 text-center text-sm text-[#77717c]"
-                                >
-                                    Carregando itens da despensa…
+                                <td colSpan={7}>
+                                    <LoadingPlaceholder label="Carregando itens da despensa…" />
                                 </td>
                             </tr>
                         ) : items.length === 0 ? (

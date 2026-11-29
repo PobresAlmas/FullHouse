@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/features/auth/hooks/useAuth";
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import {
     getResidences,
     RESIDENCE_MEMBERSHIP_CHANGED_EVENT,
@@ -61,7 +62,11 @@ export default function RoomsRoute() {
 
     const matchesCurrentUser = access.userId === userId;
     if (loading || !matchesCurrentUser || access.status === "checking") {
-        return null;
+        return userId ? (
+            <main className="mx-auto max-w-[1500px] p-5 md:p-6">
+                <LoadingPlaceholder label="Verificando acesso à busca de quartos…" />
+            </main>
+        ) : null;
     }
 
     return <RoomsPage />;

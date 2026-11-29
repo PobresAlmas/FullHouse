@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 export type AppHeaderPageState = {
     residenceName?: string | null;
+    residencePending?: boolean;
     subtitle?: ReactNode;
 };
 

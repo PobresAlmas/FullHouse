@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
@@ -13,7 +14,7 @@ export default function ProtectedRoute({ children }: { children: React.ReactNode
         if (!loading && !user) router.push("/login");
     }, [loading, user, router]);
 
-    if (loading) return <p>Carregando...</p>;
+    if (loading) return <LoadingPlaceholder label="Carregando..." className="min-h-svh" />;
 
     if (!user) return null;
 

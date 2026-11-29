@@ -1,4 +1,5 @@
 "use client";
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { SystemSelect } from "@/components/ui/system-select";
 import { UserAvatar } from "@/components/ui/user-avatar";
 
@@ -38,6 +39,7 @@ import {
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { AppPageHeader } from "@/components/layout/AppPageHeader";
+import { ResidenceScopeControl } from "@/components/layout/ResidenceScopeControl";
 import type {
     Task,
     TaskAssignmentType,
@@ -69,9 +71,6 @@ type TaskFormState = {
     visibility: "PUBLICA" | "PRIVADA";
 };
 type TaskTab = "all" | "overdue" | "pending" | "completed";
-
-const taskContextButton =
-    "h-9 min-w-0 cursor-pointer truncate rounded-lg px-2 text-xs font-semibold text-foreground transition-colors hover:bg-background/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4e812f] disabled:cursor-wait aria-pressed:bg-[#3e6b25] aria-pressed:text-white";
 
 const initialForm: TaskFormState = {
     title: "",
@@ -200,7 +199,7 @@ export default function TasksPage({ initialScope }: { initialScope?: "personal" 
     const [saving, setSaving] = useState(false);
     const [search, setSearch] = useState("");
     const [activeTab, setActiveTab] = useState<TaskTab>("all");
-    const [scope, setScope] = useState<"personal" | "home">("personal");
+    const [scope, setScope] = useState<"personal" | "home">(initialScope ?? "home");
     const [activeTag, setActiveTag] = useState("");
     const [selectedDate, setSelectedDate] = useState("");
     const [month, setMonth] = useState(
@@ -227,11 +226,6 @@ export default function TasksPage({ initialScope }: { initialScope?: "personal" 
         residence?.creationEditPolicy,
         residence?.membership?.canEditContent
     );
-
-    useEffect(() => {
-        document.documentElement.classList.add("tasks-hide-page-scrollbar");
-        return () => document.documentElement.classList.remove("tasks-hide-page-scrollbar");
-    }, []);
 
     const loadResidenceData = useCallback(async (id: string, version: number) => {
         const [nextMembers, nextTasks, nextRequests] = await Promise.allSettled([
@@ -626,55 +620,22 @@ export default function TasksPage({ initialScope }: { initialScope?: "personal" 
                 <AppPageHeader
                     greetingName={userName}
                     residenceName={scope === "home" ? residence?.name : undefined}
+                    residencePending={loading && scope === "home" && !residenceId}
                     subtitle={scope === "personal" ? "Tarefas pessoais" : undefined}
                     residenceControl={
                         residences.length > 0 ? (
-                            <div
-                                className="grid w-[min(70vw,18rem)] grid-cols-2 gap-1 rounded-xl bg-muted p-1 md:w-[min(28vw,18rem)]"
-                                role="group"
-                                aria-label="Contexto de tarefas"
-                            >
-                                <button
-                                    type="button"
-                                    disabled={loading || saving}
-                                    aria-pressed={scope === "personal"}
-                                    onClick={() => void changeScope("personal")}
-                                    className={taskContextButton}
-                                >
-                                    Pessoal
-                                </button>
-                                {residences.length === 1 ? (
-                                    <button
-                                        type="button"
-                                        disabled={loading || saving}
-                                        onClick={() => void changeScope("home")}
-                                        aria-pressed={scope === "home"}
-                                        className={taskContextButton}
-                                        title={residence?.name}
-                                    >
-                                        {residence?.name}
-                                    </button>
-                                ) : (
-                                    <SystemSelect
-                                        aria-label="Residência"
-                                        value={residenceId}
-                                        disabled={loading || saving}
-                                        onChange={(event) =>
-                                            void changeScope("home", event.target.value)
-                                        }
-                                        className={`h-9 min-h-0! border-0! text-xs! font-semibold ${scope === "home" ? "bg-[#3e6b25]! text-white! [&_svg]:text-white!" : "bg-transparent! text-foreground!"}`}
-                                    >
-                                        {residences.map((item) => (
-                                            <option key={item.id} value={item.id}>
-                                                {item.name}
-                                            </option>
-                                        ))}
-                                    </SystemSelect>
-                                )}
-                            </div>
+                            <ResidenceScopeControl
+                                label="Contexto de tarefas"
+                                personal={scope === "personal"}
+                                residences={residences}
+                                residenceId={residenceId}
+                                disabled={loading || saving}
+                                onPersonal={() => void changeScope("personal")}
+                                onHouse={() => void changeScope("home")}
+                                onResidenceChange={(id) => void changeScope("home", id)}
+                            />
                         ) : null
                     }
-                    settingsHref="/settings"
                 />
 
                 <main className="mx-auto max-w-[1600px] p-5 md:p-6">
@@ -691,7 +652,8 @@ export default function TasksPage({ initialScope }: { initialScope?: "personal" 
                                         }).format(new Date())}{" "}
                                         {scope === "personal"
                                             ? "· Suas tarefas individuais e as atribuídas a você na casa"
-                                            : `· ${members.length} ${members.length === 1 ? "morador" : "moradores"}`}
+                                            : !loading &&
+                                              `· ${members.length} ${members.length === 1 ? "morador" : "moradores"}`}
                                     </p>
                                 </div>
                                 {(scope === "personal" || canEditHouseTasks) && (
@@ -708,7 +670,11 @@ export default function TasksPage({ initialScope }: { initialScope?: "personal" 
                             <div className="mb-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
                                 <SummaryCard
                                     label="Tarefas de hoje"
-                                    value={`${todayCompleted.length} de ${todayCompleted.length + todayTasks.length}`}
+                                    value={
+                                        loading
+                                            ? "—"
+                                            : `${todayCompleted.length} de ${todayCompleted.length + todayTasks.length}`
+                                    }
                                     detail="Concluídas hoje"
                                     progress={
                                         todayCompleted.length + todayTasks.length
@@ -719,18 +685,18 @@ export default function TasksPage({ initialScope }: { initialScope?: "personal" 
                                 />
                                 <SummaryCard
                                     label="Atrasadas"
-                                    value={String(overdueTasks.length)}
+                                    value={loading ? "—" : String(overdueTasks.length)}
                                     detail="Precisam de atenção"
                                     valueClass="text-red-600"
                                 />
                                 <SummaryCard
                                     label="Minhas pendentes"
-                                    value={String(myPending.length)}
+                                    value={loading ? "—" : String(myPending.length)}
                                     detail="Atribuídas a você"
                                 />
                                 <SummaryCard
                                     label="Total pendentes"
-                                    value={String(activeTasks.length)}
+                                    value={loading ? "—" : String(activeTasks.length)}
                                     detail="Tarefas em aberto"
                                 />
                             </div>
@@ -994,8 +960,7 @@ function TaskList({
     onRequestExchange: (task: Task, recipientMemberId: string, targetTaskId?: string) => void;
 }) {
     const groups = useMemo(() => groupTasksByDate(tasks), [tasks]);
-    if (loading)
-        return <p className="py-10 text-center text-sm text-[#77717c]">Carregando tarefas…</p>;
+    if (loading) return <LoadingPlaceholder label="Carregando tarefas…" />;
     if (dataError)
         return (
             <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-8 text-center">
@@ -1607,7 +1572,7 @@ function ExchangeRequests({
                 </span>
             </div>
             {loading ? (
-                <p className="py-5 text-center text-xs text-[#625c66]">Carregando solicitações…</p>
+                <LoadingPlaceholder label="Carregando solicitações…" />
             ) : requests.length === 0 ? (
                 <p className="py-5 text-center text-xs text-[#625c66]">
                     Nenhuma solicitação de troca.

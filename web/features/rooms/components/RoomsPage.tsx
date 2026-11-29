@@ -1,4 +1,5 @@
 "use client";
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { SystemSelect } from "@/components/ui/system-select";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -506,7 +507,6 @@ export function RoomsPage() {
                     profileName={user?.nickname?.trim() || memberName}
                     profilePhoto={user?.photo}
                     residenceName={residence?.name ?? "Busca pública de quartos"}
-                    settingsHref={user ? "/settings" : undefined}
                     residenceControl={
                         residences.length ? (
                             <label className="flex items-center gap-2 rounded-xl bg-[#e8e5e9] p-1 text-xs">
@@ -856,11 +856,14 @@ export function RoomsPage() {
                         </span>
                     </div>
                     {loading ? (
-                        <p role="status" className="py-16 text-center text-sm text-[#77717c]">
-                            {tab === "interests"
-                                ? "Carregando seus interesses..."
-                                : "Carregando anúncios..."}
-                        </p>
+                        <LoadingPlaceholder
+                            className="min-h-40"
+                            label={
+                                tab === "interests"
+                                    ? "Carregando seus interesses..."
+                                    : "Carregando anúncios..."
+                            }
+                        />
                     ) : error && !listings.length ? null : tab === "interests" ? (
                         myInterests.length === 0 ? (
                             <div className="rounded-2xl border border-dashed bg-white px-5 py-16 text-center">

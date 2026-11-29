@@ -7,10 +7,12 @@ export function ResidenceSelector({
     residences,
     value,
     onChange,
+    disabled,
 }: {
     residences: Residence[];
     value: string;
     onChange: (id: string) => void;
+    disabled?: boolean;
 }) {
     if (residences.length <= 1) return null;
     return (
@@ -20,6 +22,7 @@ export function ResidenceSelector({
                 aria-label="Residência"
                 className="rounded-md border border-[#d9d0dc] bg-white px-3 py-2"
                 value={value}
+                disabled={disabled}
                 onChange={(event) => onChange(event.target.value)}
             >
                 {residences.map((residence) => (

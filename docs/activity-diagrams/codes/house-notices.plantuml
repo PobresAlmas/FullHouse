@@ -1,0 +1,43 @@
+@startuml
+!include activity-style.iuml
+title Consultar e gerenciar avisos da Home
+
+|Usuário|
+start
+:Abrir a Home e selecionar a casa;
+|Sistema|
+:Verificar participação ativa na residência;
+if () then ([participação válida])
+  :Carregar avisos da casa com autor e data;
+  :Exibir controles de publicação e, para o autor
+com permissão, controles de edição e exclusão;
+else ([acesso negado])
+  :Impedir a consulta dos avisos;
+  stop
+endif
+|Usuário|
+while () is ([gerenciar avisos])
+  if () then ([publicar ou editar])
+    :Escrever o aviso ou revisar o próprio texto;
+    :Enviar o formulário;
+  else ([excluir])
+    :Selecionar o próprio aviso e escolher
+se deseja confirmar a exclusão;
+  endif
+  |Sistema|
+  if () then ([prosseguir com a operação])
+    :Revalidar permissão de edição, casa e autoria
+para editar ou excluir, e texto não vazio quando exigido;
+    if () then ([operação aceita])
+      :Registrar publicação, atualização ou exclusão;
+      :Atualizar o cartão de avisos da Home;
+    else ([operação rejeitada])
+      :Exibir o erro sem alterar o aviso;
+    endif
+  else ([exclusão cancelada])
+    :Manter o aviso no cartão;
+  endif
+  |Usuário|
+endwhile ([encerrar consulta])
+stop
+@enduml

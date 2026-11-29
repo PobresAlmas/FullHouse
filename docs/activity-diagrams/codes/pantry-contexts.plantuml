@@ -1,0 +1,36 @@
+@startuml
+!include activity-style.iuml
+title Consultar a despensa da casa e os itens pessoais
+
+|Usuário|
+start
+:Abrir Despensa;
+|Sistema|
+:Verificar participação na residência selecionada;
+if () then ([participação ativa])
+  :Carregar os itens autorizados da despensa da casa;
+else ([sem acesso à residência])
+  :Informar indisponibilidade da despensa;
+  stop
+endif
+|Usuário|
+while () is ([consultar ou trocar de contexto])
+  if () then ([selecionar Pessoal])
+    |Sistema|
+    :Mostrar apenas itens atribuídos ao próprio morador
+na despensa da residência selecionada;
+  else ([selecionar Casa])
+    |Sistema|
+    :Mostrar os itens visíveis da despensa da residência;
+  endif
+  |Usuário|
+  :Consultar os itens e, se tiver permissão,
+abrir uma operação da despensa;
+  |Sistema|
+  :Validar permissão conforme a ação e a propriedade;
+  :Após alteração aceita, atualizar a despensa
+e manter o filtro do contexto selecionado;
+  |Usuário|
+endwhile ([encerrar])
+stop
+@enduml

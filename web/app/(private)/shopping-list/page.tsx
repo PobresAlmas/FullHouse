@@ -1,4 +1,5 @@
 "use client";
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { SystemSelect } from "@/components/ui/system-select";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -14,6 +15,7 @@ import {
     X,
 } from "lucide-react";
 import { AppPageHeader } from "@/components/layout/AppPageHeader";
+import { ResidenceScopeControl } from "@/components/layout/ResidenceScopeControl";
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { getPetResidences } from "@/features/pets/api/pets.api";
@@ -434,52 +436,24 @@ export default function ShoppingListPage() {
                 <AppPageHeader
                     greetingName={memberName}
                     residenceName={
-                        scope === "HOME" ? (residence?.name ?? "Nenhuma casa ativa") : undefined
+                        scope === "HOME"
+                            ? (residence?.name ?? (loading ? undefined : "Nenhuma casa ativa"))
+                            : undefined
                     }
+                    residencePending={loading && scope === "HOME" && !residenceId}
                     subtitle={scope === "PERSONAL" ? "Lista de compras pessoal" : undefined}
-                    settingsHref="/settings"
                     residenceControl={
-                        <div
-                            className="grid grid-cols-2 gap-1 rounded-xl bg-[#e8e5e9] p-1 text-xs"
-                            role="group"
-                            aria-label="Tipo de lista de compras"
-                        >
-                            <button
-                                type="button"
-                                aria-pressed={scope === "PERSONAL"}
-                                onClick={() => void changeScope("PERSONAL")}
-                                className={`h-9 min-w-24 rounded-lg px-4 font-semibold ${scope === "PERSONAL" ? "bg-[#4e812f] text-white" : "text-[#514c56]"}`}
-                            >
-                                Pessoal
-                            </button>
-                            {residences.length > 1 ? (
-                                <SystemSelect
-                                    aria-label="Lista da casa"
-                                    value={residenceId}
-                                    onChange={(event) =>
-                                        void changeScope("HOME", event.target.value)
-                                    }
-                                    className={`h-9 min-h-0! max-w-56 border-0! text-xs! font-semibold ${scope === "HOME" ? "bg-[#3e6b25]! text-white! [&_svg]:text-white!" : "bg-transparent! text-[#514c56]!"}`}
-                                >
-                                    {residences.map((item) => (
-                                        <option key={item.id} value={item.id}>
-                                            {item.name}
-                                        </option>
-                                    ))}
-                                </SystemSelect>
-                            ) : (
-                                <button
-                                    type="button"
-                                    aria-pressed={scope === "HOME"}
-                                    disabled={!residences.length}
-                                    onClick={() => void changeScope("HOME")}
-                                    title={residence?.name ?? "Nenhuma casa ativa"}
-                                    className={`h-9 min-w-24 truncate rounded-lg px-4 font-semibold disabled:opacity-40 ${scope === "HOME" ? "bg-[#4e812f] text-white" : "text-[#514c56]"}`}
-                                >
-                                    {residence?.name ?? "Casa"}
-                                </button>
-                            )}
-                        </div>
+                        <ResidenceScopeControl
+                            label="Tipo de lista de compras"
+                            personal={scope === "PERSONAL"}
+                            residences={residences}
+                            residenceId={residenceId}
+                            residenceLabel="Lista da casa"
+                            houseDisabled={!residences.length}
+                            onPersonal={() => void changeScope("PERSONAL")}
+                            onHouse={() => void changeScope("HOME")}
+                            onResidenceChange={(id) => void changeScope("HOME", id)}
+                        />
                     }
                 />
 
@@ -698,9 +672,7 @@ export default function ShoppingListPage() {
                                     </h2>
                                 </div>
                                 {loading ? (
-                                    <p className="px-5 py-12 text-center text-sm text-[#77717c]">
-                                        Carregando lista de compras…
-                                    </p>
+                                    <LoadingPlaceholder label="Carregando lista de compras…" />
                                 ) : loadFailed && items.length === 0 ? (
                                     <p className="px-5 py-12 text-center text-sm text-[#77717c]">
                                         A lista ainda não foi carregada.

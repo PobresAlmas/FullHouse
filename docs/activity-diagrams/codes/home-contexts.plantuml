@@ -1,0 +1,39 @@
+@startuml
+!include activity-style.iuml
+title Navegar entre a Home da casa e a Home pessoal
+
+|Usuário|
+start
+:Abrir a Home após entrar;
+|Sistema|
+:Consultar as residências ativas da conta;
+if () then ([tem casa ativa])
+  :Abrir o painel da casa selecionada;
+else ([sem residência ativa])
+  :Oferecer criação da casa ou busca de quarto,
+e acesso ao painel Pessoal;
+endif
+|Usuário|
+while () is ([continuar na Home])
+  if () then ([selecionar área pessoal])
+    |Sistema|
+    :Buscar as tarefas e despesas da conta;
+    :Mostrar tarefas individuais e ocorrências
+da casa atribuídas à conta, quando houver;
+    :Calcular atrasos e resumo pessoal;
+  else ([selecionar casa ou Início])
+    |Sistema|
+    if () then ([há casa selecionada])
+      :Obter tarefas, despesas, moradores e avisos
+da casa conforme o acesso da conta;
+      :Mostrar atrasos e resumo da casa;
+    else ([sem casa selecionada])
+      :Exibir opções para criar casa ou procurar quarto;
+    endif
+  endif
+  :Atualizar o painel e os atalhos do contexto;
+  |Usuário|
+  :Consultar o resumo ou abrir o módulo pelo atalho;
+endwhile ([sair da Home])
+stop
+@enduml

@@ -1,0 +1,51 @@
+@startuml
+!include activity-style.iuml
+title Buscar quarto e responder ao interesse
+
+|Pessoa interessada|
+start
+:Abrir Quartos e aplicar filtros de busca;
+|Sistema|
+:Consultar anúncios abertos para visitantes
+ou contas sem residência ativa;
+:Exibir resultados e respeitar a privacidade
+do endereço completo e do contato;
+|Pessoa interessada|
+:Abrir os detalhes e clicar em Tenho interesse;
+if () then ([sem sessão])
+  :Fazer login e voltar a Quartos;
+  :Reabrir o anúncio;
+endif
+:Escrever mensagem opcional e enviar interesse;
+|Sistema|
+:Verificar conta sem casa ativa, anúncio aberto
+e ausência de interesse pendente ou aceito;
+if () then ([envio autorizado])
+  :Criar interesse pendente ou reabrir um recusado;
+  :Notificar o anunciante e mostrar o estado
+Aguardando resposta em Meus interesses;
+else ([envio bloqueado])
+  :Informar indisponibilidade, duplicidade ou falta de acesso;
+  stop
+endif
+|Anunciante|
+:Abrir Interessados em Anúncios da casa
+ou acessar o anúncio pela notificação;
+:Selecionar Aceitar ou Recusar;
+|Sistema|
+:Validar autor ativo e interesse pendente do anúncio;
+if () then ([operação válida])
+  if () then ([aceitar])
+    :Registrar aceite, abrir a negociação privada
+e notificar a pessoa interessada;
+    |Pessoa interessada|
+    :Abrir conversa em Meus interesses;
+  else ([recusar])
+    |Sistema|
+    :Registrar recusa para consulta em Meus interesses;
+  endif
+else ([operação inválida])
+  :Exibir erro sem alterar o interesse;
+endif
+stop
+@enduml

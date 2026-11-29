@@ -3,8 +3,8 @@ import Link from "next/link";
 import { House } from "lucide-react";
 import { NotificationBell } from "@/features/notifications/components/NotificationBell";
 import { UserAvatar } from "@/components/ui/user-avatar";
-import { SettingsLink } from "./SettingsLink";
-import { useContext, useEffect, useSyncExternalStore } from "react";
+import { ThemeToggle } from "./ThemeToggle";
+import { useContext, useLayoutEffect, useSyncExternalStore } from "react";
 import { AppShellContext } from "./AppShellContext";
 import { AppHeaderControlContext } from "./AppHeaderControlContext";
 
@@ -24,6 +24,7 @@ function subscribeToGreeting(onChange: () => void) {
 export function AppPageHeader({
     greetingName,
     residenceName,
+    residencePending,
     subtitle,
     residenceControl,
     profile,
@@ -34,10 +35,10 @@ export function AppPageHeader({
 }: {
     greetingName: string;
     residenceName?: string | null;
+    residencePending?: boolean;
     subtitle?: ReactNode;
     residenceControl?: ReactNode;
     profile?: ReactNode;
-    settingsHref?: string;
     global?: boolean;
     profileName?: string;
     profilePhoto?: string;
@@ -48,13 +49,21 @@ export function AppPageHeader({
     const firstName = greetingName.trim().split(/\s+/)[0] || "Morador";
     const greeting = useSyncExternalStore(subscribeToGreeting, getGreeting, () => "Olá");
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (!insideShell || global || !headerControlContext) return;
         headerControlContext.registerControl(residenceControl ?? null);
-        headerControlContext.registerPageState({ residenceName, subtitle });
-    }, [global, headerControlContext, insideShell, residenceControl, residenceName, subtitle]);
+        headerControlContext.registerPageState({ residenceName, residencePending, subtitle });
+    }, [
+        global,
+        headerControlContext,
+        insideShell,
+        residenceControl,
+        residenceName,
+        residencePending,
+        subtitle,
+    ]);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (!insideShell || global || !headerControlContext) return;
         return () => {
             headerControlContext.registerControl(null);
@@ -67,7 +76,7 @@ export function AppPageHeader({
     return (
         <>
             <header
-                className={`sticky top-0 z-40 flex min-h-[72px] flex-wrap items-center justify-between gap-3 border-b border-[#d9d0dc] bg-[#fffaff] px-5 py-3 md:fixed md:left-[220px] md:right-0 md:h-[72px] md:min-h-[72px] md:flex-nowrap md:px-7 ${residenceControl ? "md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]" : ""}`}
+                className={`sticky top-0 z-40 flex min-h-[72px] flex-wrap items-center justify-between gap-3 border-b border-[#d9d0dc] bg-[#fffaff] px-5 py-3 md:fixed md:left-[220px] md:right-0 md:h-[72px] md:min-h-[72px] md:flex-nowrap md:gap-2 md:px-7 ${residenceControl ? "md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]" : ""}`}
             >
                 <div className="min-w-0 flex-1">
                     <h1 className="text-xl font-bold leading-tight">
@@ -91,9 +100,9 @@ export function AppPageHeader({
                         {residenceControl}
                     </div>
                 )}
-                <div className="flex items-center gap-3 text-[#514c56] md:justify-self-end">
+                <div className="flex items-center gap-2 text-[#514c56] md:justify-self-end lg:gap-3">
                     <NotificationBell />
-                    <SettingsLink />
+                    <ThemeToggle />
                     {profile ?? (
                         <Link
                             href="/settings?section=account"
