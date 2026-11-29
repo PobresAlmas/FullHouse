@@ -17,6 +17,7 @@ type Option = { value: string; label: string; disabled: boolean };
 type Group = { label?: string; options: Option[] };
 type SystemSelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, "onChange"> & {
     onChange?: (event: ChangeEvent<HTMLSelectElement>) => void;
+    appearance?: "field" | "segment";
 };
 
 function readGroups(children: ReactNode): Group[] {
@@ -69,6 +70,7 @@ function readGroups(children: ReactNode): Group[] {
 
 export function SystemSelect({
     children,
+    appearance = "field",
     value,
     defaultValue,
     onChange,
@@ -254,13 +256,21 @@ export function SystemSelect({
                     }
                     triggerProps.onKeyDown?.(event as never);
                 }}
-                className={`flex min-h-10 w-full cursor-pointer items-center justify-between rounded-lg border border-[#d8d1da] bg-white py-2 pl-3 pr-3 text-left text-sm text-[#29252d] outline-none transition-colors hover:border-[#a99eae] focus-visible:border-[#4e812f] focus-visible:ring-2 focus-visible:ring-[#4e812f]/15 disabled:cursor-not-allowed disabled:bg-[#f7f4f8] disabled:text-[#77717c] ${className}`}
+                className={
+                    appearance === "segment"
+                        ? `relative flex w-full items-center justify-center ${className}`
+                        : `flex min-h-10 w-full cursor-pointer items-center justify-between rounded-lg border border-[#d8d1da] bg-white py-2 pl-3 pr-3 text-left text-sm text-[#29252d] outline-none transition-colors hover:border-[#a99eae] focus-visible:border-[#4e812f] focus-visible:ring-2 focus-visible:ring-[#4e812f]/15 disabled:cursor-not-allowed disabled:bg-[#f7f4f8] disabled:text-[#77717c] ${className}`
+                }
             >
                 <span className="min-w-0 truncate">{displayValue}</span>
                 <ChevronDown
                     aria-hidden="true"
-                    size={17}
-                    className={`ml-3 shrink-0 text-[#514d56] transition-transform ${open ? "rotate-180" : ""}`}
+                    size={appearance === "segment" ? 14 : 17}
+                    className={
+                        appearance === "segment"
+                            ? "absolute right-2 shrink-0"
+                            : `ml-3 shrink-0 text-[#514d56] transition-transform ${open ? "rotate-180" : ""}`
+                    }
                 />
             </button>
             {open && (
@@ -268,7 +278,7 @@ export function SystemSelect({
                     role="listbox"
                     id={listboxId}
                     aria-multiselectable={multiple || undefined}
-                    className="system-select-listbox absolute inset-x-0 top-[calc(100%+4px)] z-50 max-h-64 overflow-y-auto rounded-lg border border-[#ded6e2] bg-white p-1 shadow-lg shadow-[#34243f]/10"
+                    className={`system-select-listbox absolute top-[calc(100%+4px)] z-50 max-h-64 overflow-y-auto rounded-lg border border-[#ded6e2] bg-white p-1 shadow-lg shadow-[#34243f]/10 ${appearance === "segment" ? "right-0 min-w-48" : "inset-x-0"}`}
                 >
                     {groups.map((group, groupIndex) => (
                         <div key={`${group.label ?? "options"}-${groupIndex}`}>

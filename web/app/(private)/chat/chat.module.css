@@ -1,0 +1,29 @@
+.received {
+    border-color: transparent;
+    background-color: #f7f5f8;
+}
+
+.sent {
+    border-color: #d4e4cc;
+    background-color: #edf5e9;
+}
+
+.unread {
+    border-color: #b9d5aa;
+    background-color: #f0f7ec;
+}
+
+:global(.dark) .received {
+    border-color: #51475c;
+    background-color: #342d3e;
+}
+
+:global(.dark) .sent {
+    border-color: #48644b;
+    background-color: #293a2c;
+}
+
+:global(.dark) .unread {
+    border-color: #79ae5d;
+    background-color: #354831;
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { getHouseRules, type HouseRule } from "@/features/house-collaboration/api/house-rules.api";
@@ -64,9 +65,7 @@ export function RoomListingRules({
         <section className="min-w-0 space-y-3 rounded-xl border border-[#d9d0dc] p-4 md:col-span-2">
             <h3 className="text-sm font-semibold">Convivência</h3>
             {state.status === "loading" && (
-                <p role="status" className="text-sm text-[#625c66]">
-                    Carregando regras da casa…
-                </p>
+                <LoadingPlaceholder label="Carregando regras da casa…" />
             )}
             {state.status === "error" && (
                 <div className="space-y-2 text-sm">

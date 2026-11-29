@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { useEffect, useRef, useState } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import Image from "next/image";
@@ -118,11 +119,7 @@ function ListingInterests({
                     {notice}
                 </p>
             )}
-            {!items && !error && (
-                <p role="status" className="text-sm text-[#625c66]">
-                    Carregando interessados…
-                </p>
-            )}
+            {!items && !error && <LoadingPlaceholder label="Carregando interessados…" />}
             {items?.length === 0 && (
                 <p className="text-sm text-[#625c66]">Ainda não há interessados neste anúncio.</p>
             )}
@@ -347,11 +344,7 @@ export function HouseRoomListings({
                     {notice}
                 </p>
             )}
-            {!listings && !error && (
-                <p role="status" className="p-4 text-sm text-[#625c66]">
-                    Carregando anúncios…
-                </p>
-            )}
+            {!listings && !error && <LoadingPlaceholder label="Carregando anúncios…" />}
             {listings && !canOpen && notificationTarget && !selection && (
                 <p role="status" className="px-4 pt-3 text-sm text-[#625c66]">
                     O anúncio da notificação não está disponível para gestão nesta casa.

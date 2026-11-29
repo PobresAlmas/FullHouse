@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -557,7 +558,6 @@ export function SettingsPage({
                     greetingName={displayName}
                     residenceName={residence?.name}
                     subtitle={residence ? undefined : "Configurações da sua conta e da casa"}
-                    settingsHref="/settings?section=house"
                 />
                 <main className="mx-auto max-w-[1500px] p-4 md:p-6 lg:p-7">
                     <div className="grid gap-5 lg:min-h-screen lg:grid-cols-[350px_minmax(0,1fr)] lg:gap-8">
@@ -620,9 +620,10 @@ export function SettingsPage({
                             {section === "account" ? (
                                 <ProfileSettingsContent />
                             ) : authLoading || loadingResidence ? (
-                                <p role="status" className={`${cardClass} text-sm text-[#6f6873]`}>
-                                    Carregando residência...
-                                </p>
+                                <LoadingPlaceholder
+                                    label="Carregando residência..."
+                                    className={cardClass}
+                                />
                             ) : residenceErrorText ? (
                                 <div role="alert" className={`${cardClass} text-sm text-red-800`}>
                                     <p>{residenceErrorText}</p>
@@ -873,12 +874,7 @@ export function SettingsPage({
                                                 </p>
                                             )}
                                             {notificationsLoading ? (
-                                                <p
-                                                    role="status"
-                                                    className="py-8 text-center text-sm text-[#77717c]"
-                                                >
-                                                    Carregando notificações…
-                                                </p>
+                                                <LoadingPlaceholder label="Carregando notificações…" />
                                             ) : visibleNotifications.length === 0 ? (
                                                 <p className="py-8 text-center text-sm text-[#77717c]">
                                                     {notificationFilter === "unread"
@@ -1042,12 +1038,7 @@ export function SettingsPage({
                                                         )}
                                                     </header>
                                                     {categoriesLoading ? (
-                                                        <p
-                                                            role="status"
-                                                            className="px-5 py-8 text-sm text-[#77717c]"
-                                                        >
-                                                            Carregando categorias…
-                                                        </p>
+                                                        <LoadingPlaceholder label="Carregando categorias…" />
                                                     ) : categories.length === 0 ? (
                                                         <p className="px-5 py-8 text-sm text-[#77717c]">
                                                             Nenhuma categoria cadastrada.

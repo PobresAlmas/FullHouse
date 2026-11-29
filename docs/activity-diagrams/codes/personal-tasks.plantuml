@@ -1,0 +1,35 @@
+@startuml
+!include activity-style.iuml
+title Gerenciar tarefas no contexto Pessoal
+
+|Usuário|
+start
+:Abrir Tarefas em Pessoal pela Home ou pelo módulo;
+|Sistema|
+:Carregar tarefas individuais da conta, mesmo sem casa;
+:Incluir ocorrências atribuídas ao usuário em casas ativas
+e identificá-las como Da casa;
+|Usuário|
+while () is ([interagir com tarefas])
+  if () then ([criar ou gerenciar tarefa individual])
+    :Criar, editar, concluir, reabrir ou remover;
+    |Sistema|
+    :Validar dados, estado e vínculo com a conta;
+    :Usar as operações do escopo individual,
+sem atribuir a outros moradores;
+  else ([tarefa da casa])
+    |Usuário|
+    :Selecionar uma tarefa Da casa para concluir ou reabrir;
+    |Sistema|
+    :Validar vínculo com a residência e a ocorrência;
+    :Processar a mudança no contexto da casa;
+  endif
+  if () then ([operação aceita])
+    :Atualizar tarefas e mostrar confirmação;
+  else ([operação rejeitada])
+    :Exibir erro sem aplicar a mudança;
+  endif
+  |Usuário|
+endwhile ([encerrar])
+stop
+@enduml

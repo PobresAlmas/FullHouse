@@ -6,10 +6,15 @@ import { isValidElement } from "react";
 import { usePathname } from "next/navigation";
 import { AppPageHeader } from "./AppPageHeader";
 import { AppSidebar, type AppSection } from "./AppSidebar";
+import { ResidenceScopeControl } from "./ResidenceScopeControl";
 import { AppShellContext } from "./AppShellContext";
 import { AppHeaderControlContext, type AppHeaderPageState } from "./AppHeaderControlContext";
 import { useAuth } from "@/features/auth/hooks/useAuth";
-import { getResidences, type Residence } from "@/features/residences/api/residences.api";
+import {
+    getResidences,
+    RESIDENCE_MEMBERSHIP_CHANGED_EVENT,
+    type Residence,
+} from "@/features/residences/api/residences.api";
 
 const routes: [string, AppSection, string][] = [
     ["/tasks", "tasks", "Tarefas da casa"],
@@ -64,27 +69,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
     const { user } = useAuth();
     const [residences, setResidences] = useState<Residence[]>([]);
-    const [residenceId, setResidenceId] = useState("");
     const [residencesLoaded, setResidencesLoaded] = useState(false);
     const [pageControl, setPageControl] = useState<ReactNode | null>(null);
     const [pageState, setPageState] = useState<AppHeaderPageState | null>(null);
     const { section, subtitle } = routeInfo(pathname);
-    const residence = residences.find((item) => item.id === residenceId) ?? residences[0];
+    const residence = residences[0];
+    const needsScopeControl = section === "home" || section === "tasks" || section === "pantry";
 
     useEffect(() => {
         let active = true;
-        void getResidences()
-            .then((items) => {
-                if (!active) return;
-                setResidences(items);
-                setResidenceId((current) =>
-                    items.some((item) => item.id === current) ? current : (items[0]?.id ?? "")
-                );
-            })
-            .catch(() => setResidences([]))
-            .finally(() => setResidencesLoaded(true));
+        let latestRequest = 0;
+        async function refreshResidences() {
+            const request = ++latestRequest;
+            try {
+                const items = await getResidences();
+                if (active && request === latestRequest) setResidences(items);
+            } catch {
+                // Keep the last known residence if a refresh fails.
+            } finally {
+                if (active && request === latestRequest) setResidencesLoaded(true);
+            }
+        }
+        void refreshResidences();
+        window.addEventListener(RESIDENCE_MEMBERSHIP_CHANGED_EVENT, refreshResidences);
         return () => {
             active = false;
+            window.removeEventListener(RESIDENCE_MEMBERSHIP_CHANGED_EVENT, refreshResidences);
         };
     }, []);
 
@@ -97,6 +107,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         (state: AppHeaderPageState | null) =>
             setPageState((current) =>
                 current?.residenceName === state?.residenceName &&
+                current?.residencePending === state?.residencePending &&
                 sameHeaderNode(current?.subtitle, state?.subtitle)
                     ? current
                     : state
@@ -124,24 +135,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         profileName={user?.nickname?.trim() || greetingName}
                         profilePhoto={user?.photo}
                         profileBackgroundColor={user?.avatarBackgroundColor}
-                        residenceName={pageState ? pageState.residenceName : residence?.name}
+                        residenceName={
+                            pageState && !pageState.residencePending
+                                ? pageState.residenceName
+                                : (pageState?.residenceName ?? residence?.name)
+                        }
                         subtitle={pageState?.subtitle ?? subtitle}
                         residenceControl={
                             pageControl ??
-                            (residences.length > 1 ? (
-                                <select
-                                    aria-label="Residência atual"
-                                    value={residenceId}
-                                    onChange={(event) => setResidenceId(event.target.value)}
-                                    className="max-w-52 cursor-pointer rounded-lg border border-[#d8d1da] bg-white px-3 py-2 text-sm"
-                                >
-                                    {residences.map((item) => (
-                                        <option key={item.id} value={item.id}>
-                                            {item.name}
-                                        </option>
-                                    ))}
-                                </select>
-                            ) : undefined)
+                            (needsScopeControl && pageState?.residencePending && residence ? (
+                                <ResidenceScopeControl
+                                    label="Contexto da tela"
+                                    personal={false}
+                                    residences={residences}
+                                    residenceId={residence.id}
+                                    disabled
+                                />
+                            ) : null)
                         }
                     />
                     <AppShellContext.Provider value>

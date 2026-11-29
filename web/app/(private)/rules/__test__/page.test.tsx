@@ -36,6 +36,18 @@ describe("HouseRulesPage", () => {
         vi.mocked(updateHouseRule).mockResolvedValue({ ...rule, title: "Horário de silêncio" });
     });
 
+    it("only displays the empty state after the house rules request returns an empty list", async () => {
+        const { promise, resolve } = Promise.withResolvers<(typeof rule)[]>();
+        vi.mocked(getHouseRules).mockReturnValueOnce(promise);
+
+        render(<HouseRulesPage />);
+
+        await waitFor(() => expect(getHouseRules).toHaveBeenCalledWith(residence.id));
+        expect(screen.queryByText("Nenhum combinado por enquanto")).not.toBeInTheDocument();
+        resolve([]);
+        expect(await screen.findByText("Nenhum combinado por enquanto")).toBeInTheDocument();
+    });
+
     it("shows rule authorship and creates a rule with required fields", async () => {
         const user = userEvent.setup();
         render(<HouseRulesPage />);

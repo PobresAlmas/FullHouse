@@ -1,4 +1,5 @@
 "use client";
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { SystemSelect } from "@/components/ui/system-select";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -331,8 +332,8 @@ export default function PetsPage() {
             <div className="min-w-0 flex-1">
                 <AppPageHeader
                     greetingName={memberName}
-                    residenceName={residence?.name ?? "Nenhuma casa ativa"}
-                    settingsHref="/settings"
+                    residenceName={residence?.name ?? (loading ? undefined : "Nenhuma casa ativa")}
+                    residencePending={loading && !residenceId}
                     residenceControl={
                         residences.length > 1 ? (
                             <label className="flex items-center gap-2 rounded-xl bg-[#e8e5e9] p-1 text-xs">
@@ -400,7 +401,7 @@ export default function PetsPage() {
                                     )}
                                 </div>
                                 {loading ? (
-                                    <p className="text-sm text-[#77717c]">Carregando pets…</p>
+                                    <LoadingPlaceholder label="Carregando pets…" />
                                 ) : canEditResidenceContent ? (
                                     <form onSubmit={handlePetSubmit} className="grid gap-5">
                                         <FormField label="Nome do pet" required>
@@ -595,7 +596,7 @@ export default function PetsPage() {
                                         </span>
                                     </div>
                                     {loading ? (
-                                        <p className="py-4 text-sm text-[#77717c]">Carregando…</p>
+                                        <LoadingPlaceholder label="Carregando…" />
                                     ) : pets.length === 0 ? (
                                         <div className="rounded-lg border border-dashed border-[#d9d1dc] px-4 py-8 text-center">
                                             <PawPrint

@@ -1,5 +1,4 @@
 "use client";
-import { SystemSelect } from "@/components/ui/system-select";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
@@ -28,6 +27,7 @@ import type {
 } from "@/features/pantry/api/pantry.api";
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { AppPageHeader } from "@/components/layout/AppPageHeader";
+import { ResidenceScopeControl } from "@/components/layout/ResidenceScopeControl";
 import { getResidencePreferences } from "@/features/settings/api/settings.api";
 import { canCreateOrEditResidenceContent } from "@/features/residences/permissions";
 import { PantryItemsTable } from "@/features/pantry/components/PantryItemsTable";
@@ -475,57 +475,28 @@ export default function PantryPage() {
                 <AppPageHeader
                     greetingName={memberName}
                     residenceName={
-                        personalMode ? undefined : (residence?.name ?? "Nenhuma casa ativa")
+                        personalMode
+                            ? undefined
+                            : (residence?.name ?? (loading ? undefined : "Nenhuma casa ativa"))
                     }
+                    residencePending={loading && !personalMode && !residenceId}
                     subtitle={personalMode ? "Itens pessoais da despensa" : undefined}
-                    settingsHref="/settings"
                     residenceControl={
                         residences.length > 0 ? (
-                            <div
-                                className="flex rounded-xl bg-[#e8e5e9] p-1 text-xs"
-                                aria-label="Contexto da despensa"
-                            >
-                                <button
-                                    type="button"
-                                    aria-pressed={personalMode}
-                                    onClick={() => {
-                                        setPersonalMode(true);
-                                        setActiveTab("all");
-                                    }}
-                                    className={`min-w-28 rounded-lg px-5 py-2 ${personalMode ? "bg-[#4e812f] text-white" : "text-[#3e3a41]"}`}
-                                >
-                                    Pessoal
-                                </button>
-                                {residences.length === 1 ? (
-                                    <button
-                                        type="button"
-                                        aria-pressed={!personalMode}
-                                        onClick={() => setPersonalMode(false)}
-                                        className={`rounded-lg px-4 py-2 ${!personalMode ? "bg-[#4e812f] text-white" : "text-[#3e3a41]"}`}
-                                    >
-                                        {residence?.name}
-                                    </button>
-                                ) : (
-                                    <SystemSelect
-                                        aria-label="Trocar residência"
-                                        value={residenceId}
-                                        onChange={(event) =>
-                                            void changeResidence(event.target.value)
-                                        }
-                                        className={`max-w-48 rounded-lg px-3 py-2 outline-none ${!personalMode ? "bg-[#4e812f] text-white" : "bg-transparent text-[#3e3a41]"}`}
-                                    >
-                                        {residences.map((item) => (
-                                            <option
-                                                key={item.id}
-                                                value={item.id}
-                                                className="bg-white text-[#29252d]"
-                                            >
-                                                {item.name}
-                                            </option>
-                                        ))}
-                                    </SystemSelect>
-                                )}
-                            </div>
+                            <ResidenceScopeControl
+                                label="Contexto da despensa"
+                                personal={personalMode}
+                                residences={residences}
+                                residenceId={residenceId}
+                                residenceLabel="Trocar residência"
+                                disabled={loading}
+                                onPersonal={() => {
+                                    setPersonalMode(true);
+                                    setActiveTab("all");
+                                }}
+                                onHouse={() => setPersonalMode(false)}
+                                onResidenceChange={(id) => void changeResidence(id)}
+                            />
                         ) : null
                     }
                 />

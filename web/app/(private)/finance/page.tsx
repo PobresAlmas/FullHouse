@@ -1,4 +1,5 @@
 "use client";
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { SystemSelect } from "@/components/ui/system-select";
 import { SystemSwitch } from "@/components/ui/system-switch";
 
@@ -39,6 +40,7 @@ import {
 } from "@/features/expenses/api/expenses.api";
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { AppPageHeader } from "@/components/layout/AppPageHeader";
+import { ResidenceScopeControl } from "@/components/layout/ResidenceScopeControl";
 import { getResidencePreferences } from "@/features/settings/api/settings.api";
 import { canCreateOrEditResidenceContent } from "@/features/residences/permissions";
 import { getResidences } from "@/features/residences/api/residences.api";
@@ -206,14 +208,11 @@ export default function FinancePage() {
                     return;
                 }
 
-                const [availableSubgroups, registeredExpenses] = await Promise.all([
+                const [availableSubgroups, registeredExpenses, preferences] = await Promise.all([
                     getExpenseSubgroups(),
                     getExpenses(scope),
+                    availableHomes[0] ? getResidencePreferences(availableHomes[0].id) : null,
                 ]);
-                if (!active) return;
-                const preferences = availableHomes[0]
-                    ? await getResidencePreferences(availableHomes[0].id)
-                    : null;
                 if (!active) return;
                 setSubgroups(availableSubgroups);
                 setExpenses(sortExpenses(registeredExpenses));
@@ -335,6 +334,7 @@ export default function FinancePage() {
     function switchScope(nextScope: ExpenseScope) {
         if (nextScope === scope) return;
         setLoading(true);
+        setExpenses([]);
         setSummaryModal(null);
         setScope(nextScope);
         setError("");
@@ -688,32 +688,17 @@ export default function FinancePage() {
             <div className="min-w-0 flex-1">
                 <AppPageHeader
                     greetingName={greetingName}
-                    residenceName={houseName ?? "Nenhuma casa ativa"}
-                    settingsHref="/settings"
+                    residenceName={houseName ?? (loading ? undefined : "Nenhuma casa ativa")}
+                    residencePending={loading && !houseName}
                     residenceControl={
-                        <div
-                            role="group"
-                            aria-label="Contexto financeiro"
-                            className="flex rounded-xl bg-[#e8e5e9] p-1 text-xs"
-                        >
-                            <button
-                                type="button"
-                                aria-pressed={scope === "PERSONAL"}
-                                onClick={() => switchScope("PERSONAL")}
-                                className={`min-w-[82px] rounded-lg px-4 py-2 ${scope === "PERSONAL" ? "bg-[#4e812f] text-white" : "text-[#514c56]"}`}
-                            >
-                                Pessoal
-                            </button>
-                            <button
-                                type="button"
-                                aria-pressed={scope === "HOME"}
-                                disabled={homes.length === 0}
-                                onClick={() => switchScope("HOME")}
-                                className={`min-w-[82px] rounded-lg px-4 py-2 disabled:opacity-40 ${scope === "HOME" ? "bg-[#4e812f] text-white" : "text-[#514c56]"}`}
-                            >
-                                {houseName ?? "Casa"}
-                            </button>
-                        </div>
+                        <ResidenceScopeControl
+                            label="Contexto financeiro"
+                            personal={scope === "PERSONAL"}
+                            houseName={houseName ?? undefined}
+                            houseDisabled={homes.length === 0}
+                            onPersonal={() => switchScope("PERSONAL")}
+                            onHouse={() => switchScope("HOME")}
+                        />
                     }
                 />
 
@@ -753,11 +738,6 @@ export default function FinancePage() {
                         </div>
                     )}
 
-                    {loading && (
-                        <p className="mb-4 text-sm text-[#77717c]">
-                            Carregando residências e despesas…
-                        </p>
-                    )}
                     {!loading && scope === "HOME" && homes.length === 0 && (
                         <section className="rounded-xl border border-[#d6cdd9] bg-[#fffaff] p-10 text-center">
                             <House className="mx-auto mb-3 text-[#4f7f63]" size={30} />
@@ -771,7 +751,7 @@ export default function FinancePage() {
                     <div
                         style={{
                             display:
-                                loading || (scope === "HOME" && homes.length === 0)
+                                !loading && scope === "HOME" && homes.length === 0
                                     ? "none"
                                     : undefined,
                         }}
@@ -784,7 +764,7 @@ export default function FinancePage() {
                                         ? "Dashboard Individual"
                                         : "Dashboard Casa"}
                                 </h2>
-                                {scope === "HOME" && (
+                                {scope === "HOME" && !loading && (
                                     <Link
                                         href={notice?.insightsHref ?? "/finance/insights"}
                                         className="inline-flex items-center gap-2 rounded-lg border border-[#4e812f] px-3 py-2 text-sm font-medium text-[#3e6b25] hover:bg-[#f0f7ec]"
@@ -793,47 +773,54 @@ export default function FinancePage() {
                                     </Link>
                                 )}
                             </div>
-                            <div className="grid gap-3 md:grid-cols-3">
-                                <SummaryCard
-                                    icon={<Wallet size={21} />}
-                                    iconClass="bg-red-100 text-red-600"
-                                    label={
-                                        scope === "PERSONAL"
-                                            ? "Total a pagar (Individual)"
-                                            : "Total a pagar (Casa)"
-                                    }
-                                    value={formatCurrency(totals.outstanding / 100)}
-                                    valueClass="text-red-700"
-                                    detail={
-                                        expenses.find(
-                                            (expense) => expense.paymentStatus === "PENDING"
-                                        )?.description ?? "Nenhuma despesa pendente"
-                                    }
-                                    detailIcon={<span className="text-red-600">▲</span>}
-                                    onClick={() => setSummaryModal("PENDING")}
+                            {loading ? (
+                                <LoadingPlaceholder
+                                    label="Carregando residências e despesas…"
+                                    className="min-h-28"
                                 />
-                                <SummaryCard
-                                    icon={<Check size={22} />}
-                                    iconClass="bg-green-200 text-green-700"
-                                    label="Total pago este mês"
-                                    value={formatCurrency(totals.paidThisMonth / 100)}
-                                    valueClass="text-green-700"
-                                    detail={`${totals.paidThisMonthCount} despesas pagas`}
-                                    onClick={() => setSummaryModal("PAID_THIS_MONTH")}
-                                />
-                                <SummaryCard
-                                    icon={<span className="text-lg">↗</span>}
-                                    iconClass="bg-[#eeeaf0] text-[#79737c]"
-                                    label="Média mensal"
-                                    value={formatCurrency(totals.monthlyAverage / 100)}
-                                    valueClass="text-[#211e24]"
-                                    detail="Últimos 3 meses"
-                                    onClick={() => setSummaryModal("LAST_3_MONTHS")}
-                                />
-                            </div>
+                            ) : (
+                                <div className="grid gap-3 md:grid-cols-3">
+                                    <SummaryCard
+                                        icon={<Wallet size={21} />}
+                                        iconClass="bg-red-100 text-red-600"
+                                        label={
+                                            scope === "PERSONAL"
+                                                ? "Total a pagar (Individual)"
+                                                : "Total a pagar (Casa)"
+                                        }
+                                        value={formatCurrency(totals.outstanding / 100)}
+                                        valueClass="text-red-700"
+                                        detail={
+                                            expenses.find(
+                                                (expense) => expense.paymentStatus === "PENDING"
+                                            )?.description ?? "Nenhuma despesa pendente"
+                                        }
+                                        detailIcon={<span className="text-red-600">▲</span>}
+                                        onClick={() => setSummaryModal("PENDING")}
+                                    />
+                                    <SummaryCard
+                                        icon={<Check size={22} />}
+                                        iconClass="bg-green-200 text-green-700"
+                                        label="Total pago este mês"
+                                        value={formatCurrency(totals.paidThisMonth / 100)}
+                                        valueClass="text-green-700"
+                                        detail={`${totals.paidThisMonthCount} despesas pagas`}
+                                        onClick={() => setSummaryModal("PAID_THIS_MONTH")}
+                                    />
+                                    <SummaryCard
+                                        icon={<span className="text-lg">↗</span>}
+                                        iconClass="bg-[#eeeaf0] text-[#79737c]"
+                                        label="Média mensal"
+                                        value={formatCurrency(totals.monthlyAverage / 100)}
+                                        valueClass="text-[#211e24]"
+                                        detail="Últimos 3 meses"
+                                        onClick={() => setSummaryModal("LAST_3_MONTHS")}
+                                    />
+                                </div>
+                            )}
                         </section>
 
-                        <CalendarWidget expenses={expenses} />
+                        {!loading && <CalendarWidget expenses={expenses} />}
                     </div>
 
                     {scope === "PERSONAL" && (
@@ -845,7 +832,7 @@ export default function FinancePage() {
                             </p>
                         </section>
                     )}
-                    {scope === "HOME" && !canEditHouseContent && (
+                    {!loading && scope === "HOME" && homes.length > 0 && !canEditHouseContent && (
                         <p className="mb-5 rounded-lg border border-[#ded6e2] bg-white p-3 text-sm text-[#716b74]">
                             Você pode consultar as despesas da casa, mas não tem permissão para
                             alterá-las.
@@ -861,9 +848,7 @@ export default function FinancePage() {
                         }}
                         className="overflow-hidden rounded-lg border border-[#e9e2eb] bg-[#fffaff]"
                     >
-                        {loading ? (
-                            <p className="p-8 text-sm text-[#77717c]">Carregando despesas…</p>
-                        ) : expenses.length === 0 ? (
+                        {expenses.length === 0 ? (
                             <div className="px-6 py-12 text-center">
                                 <Wallet className="mx-auto mb-3 text-[#8b858e]" size={32} />
                                 <h2 className="font-semibold">Nenhuma despesa cadastrada</h2>
@@ -1216,9 +1201,7 @@ function SubgroupListModal({
                     </button>
                 </header>
                 {loading ? (
-                    <p role="status" className="py-8 text-center text-sm text-[#716b74]">
-                        Carregando subgrupos…
-                    </p>
+                    <LoadingPlaceholder label="Carregando subgrupos…" />
                 ) : groups.length === 0 ? (
                     <p className="py-8 text-center text-sm text-[#716b74]">
                         Nenhum subgrupo cadastrado nas suas residências.
@@ -2004,9 +1987,7 @@ function SubgroupModal({
                             Integrantes do grupo <span className="text-red-600">*</span>
                         </legend>
                         {loadingMembers ? (
-                            <p role="status" className="text-sm text-[#716b74]">
-                                Carregando moradores…
-                            </p>
+                            <LoadingPlaceholder label="Carregando moradores…" />
                         ) : members.length === 0 ? (
                             <p className="text-sm text-[#716b74]">
                                 Nenhum morador ativo disponível.
@@ -2932,9 +2913,9 @@ function ExpenseRow({
                                 type="button"
                                 aria-label={`Excluir ${expense.description}`}
                                 onClick={() => onDelete(expense)}
-                                className="grid size-7 place-items-center rounded border border-red-300 text-red-600 hover:bg-red-50"
+                                className={`${expenseActionClass} border-destructive/65 text-destructive enabled:hover:border-destructive`}
                             >
-                                <Trash2 size={14} />
+                                <Trash2 size={15} aria-hidden="true" />
                             </button>
                         </div>
                     </>
@@ -3007,9 +2988,9 @@ function ExpenseModal({
                                 type="button"
                                 aria-label="Excluir despesa"
                                 onClick={onDelete}
-                                className="grid size-8 place-items-center rounded text-red-600 hover:bg-red-50"
+                                className="grid size-8 place-items-center rounded text-destructive transition-colors hover:bg-destructive/15"
                             >
-                                <Trash2 size={18} />
+                                <Trash2 size={18} aria-hidden="true" />
                             </button>
                         )}
                         <button

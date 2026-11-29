@@ -55,7 +55,8 @@ vi.mock("@/features/settings/api/settings.api", () => ({
     getResidencePreferences: mocks.preferences,
     updateResidencePreferences: mocks.updatePreferences,
 }));
-vi.mock("@/providers/ThemeProvider", () => ({
+vi.mock("@/providers/ThemeProvider", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/providers/ThemeProvider")>()),
     useTheme: () => ({ theme: "light", setTheme: mocks.setTheme }),
 }));
 vi.mock("@/features/notifications/api/notifications.api", () => ({

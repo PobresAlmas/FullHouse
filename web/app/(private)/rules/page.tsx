@@ -1,6 +1,7 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { BookOpenCheck, Pencil, Plus, ScrollText } from "lucide-react";
 import { AppPageHeader } from "@/components/layout/AppPageHeader";
 import { AppSidebar } from "@/components/layout/AppSidebar";
@@ -20,6 +21,8 @@ export default function HouseRulesPage() {
     const [residences, setResidences] = useState<Residence[]>([]);
     const [residenceId, setResidenceId] = useState("");
     const [rules, setRules] = useState<HouseRule[]>([]);
+    const [loading, setLoading] = useState(true);
+    const requestId = useRef(0);
     const [editing, setEditing] = useState<HouseRule | null>(null);
     const [title, setTitle] = useState("");
     const [description, setDescription] = useState("");
@@ -32,11 +35,18 @@ export default function HouseRulesPage() {
         activeResidence?.membership?.role === "LIDER" ||
         activeResidence?.membership?.role === "ADMINISTRADOR";
     const loadRules = useCallback(async (id: string) => {
+        const request = ++requestId.current;
         try {
-            setRules(await getHouseRules(id));
+            const items = await getHouseRules(id);
+            if (request !== requestId.current) return;
+            setRules(items);
             setError("");
         } catch {
-            setError("Não foi possível carregar as regras desta residência.");
+            if (request === requestId.current) {
+                setError("Não foi possível carregar as regras desta residência.");
+            }
+        } finally {
+            if (request === requestId.current) setLoading(false);
         }
     }, []);
     useEffect(() => {
@@ -47,16 +57,26 @@ export default function HouseRulesPage() {
                     setResidences(items);
                     setResidenceId(items[0]?.id ?? "");
                     if (items[0]) void loadRules(items[0].id);
+                    else setLoading(false);
                 }
             })
-            .catch(() => setError("Não foi possível carregar suas residências."));
+            .catch(() => {
+                if (!active) return;
+                setError("Não foi possível carregar suas residências.");
+                setLoading(false);
+            });
         return () => {
             active = false;
+            requestId.current += 1;
         };
     }, [loadRules]);
 
     function changeResidence(id: string) {
+        if (id === residenceId || busy) return;
+        setLoading(true);
         setResidenceId(id);
+        setRules([]);
+        setError("");
         void loadRules(id);
     }
 
@@ -108,12 +128,14 @@ export default function HouseRulesPage() {
                 <AppPageHeader
                     greetingName={user?.name ?? "Morador"}
                     residenceName={residences.find((item) => item.id === residenceId)?.name}
+                    residencePending={loading && !residenceId}
                     subtitle="Regras da residência"
                     residenceControl={
                         <ResidenceSelector
                             residences={residences}
                             value={residenceId}
                             onChange={changeResidence}
+                            disabled={busy}
                         />
                     }
                 />
@@ -223,7 +245,8 @@ export default function HouseRulesPage() {
                             </span>
                         </div>
                     )}
-                    {rules.length === 0 && (
+                    {loading && <LoadingPlaceholder label="Carregando regras da casa…" />}
+                    {!loading && !error && rules.length === 0 && (
                         <div className="rounded-2xl border border-dashed border-[#d9d1dc] bg-white px-5 py-8 text-center">
                             <span className="mx-auto mb-3 flex size-11 items-center justify-center rounded-full bg-[#edf5e9] text-[#5b8d42]">
                                 <BookOpenCheck size={21} />

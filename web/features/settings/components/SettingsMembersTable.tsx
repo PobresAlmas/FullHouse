@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { EllipsisVertical, Info, UsersRound } from "lucide-react";
@@ -61,9 +62,7 @@ export function SettingsMembersTable({
                 {mode === "members" && headerAction}
             </header>
             {loading ? (
-                <p role="status" className="px-4 py-6 text-sm text-[#77717c]">
-                    Carregando moradores…
-                </p>
+                <LoadingPlaceholder label="Carregando moradores…" />
             ) : members.length === 0 ? (
                 <p className="px-4 py-6 text-sm text-[#77717c]">Nenhum morador ativo encontrado.</p>
             ) : (

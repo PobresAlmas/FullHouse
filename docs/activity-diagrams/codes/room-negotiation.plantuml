@@ -1,0 +1,46 @@
+@startuml
+!include activity-style.iuml
+title Conversar na negociação de quarto
+
+|Usuário|
+start
+:Abrir conversa a partir de um interesse aceito;
+|Sistema|
+:Validar sessão e acesso à negociação;
+if () then ([anunciante ou pessoa interessada autorizada])
+  :Exibir detalhes do anúncio e a página recente
+de mensagens em ordem cronológica;
+else ([acesso negado])
+  :Informar que a negociação está indisponível;
+  stop
+endif
+|Usuário|
+while () is ([continuar na conversa])
+  :Escolher entre enviar, atualizar a conversa
+ou carregar mensagens anteriores, quando disponíveis;
+  if () then ([envio])
+    :Escrever a mensagem e clicar em Enviar;
+  else ([consulta])
+    :Solicitar atualização ou mensagens anteriores;
+  endif
+  |Sistema|
+  if () then ([enviar mensagem])
+    :Validar acesso e texto de até 2.000 caracteres;
+    if () then ([válida e não vazia])
+      :Salvar mensagem com autor e horário;
+      :Notificar a outra pessoa e atualizar a conversa;
+    else ([acesso negado ou texto inválido])
+      :Exibir erro sem registrar mensagem;
+    endif
+  else ([consultar mensagens])
+    :Revalidar acesso e consultar a página solicitada;
+    if () then ([consulta concluída])
+      :Exibir o histórico atualizado, sem repetir mensagens;
+    else ([falha na consulta])
+      :Informar o erro e permitir nova tentativa;
+    endif
+  endif
+  |Usuário|
+endwhile ([sair da conversa])
+stop
+@enduml

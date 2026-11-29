@@ -1,17 +1,26 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ThemeProvider } from "@/providers/ThemeProvider";
 import { AppPageHeader } from "../AppPageHeader";
 import { AppShellContext } from "../AppShellContext";
 
 describe("AppPageHeader", () => {
-    it("renders the shared house and settings icons with a residence selector slot", () => {
+    afterEach(() => {
+        localStorage.removeItem("fullhouse.theme");
+        document.documentElement.classList.remove("dark");
+        document.documentElement.style.removeProperty("color-scheme");
+        vi.unstubAllGlobals();
+    });
+
+    it("renders shared header actions with a residence selector slot", () => {
         const { container } = render(
-            <AppPageHeader
-                greetingName="Ana Silva"
-                residenceName="Casa do Vale"
-                residenceControl={<button type="button">Trocar residência</button>}
-                settingsHref="/settings"
-            />
+            <ThemeProvider>
+                <AppPageHeader
+                    greetingName="Ana Silva"
+                    residenceName="Casa do Vale"
+                    residenceControl={<button type="button">Trocar residência</button>}
+                />
+            </ThemeProvider>
         );
 
         expect(
@@ -20,8 +29,12 @@ describe("AppPageHeader", () => {
         expect(screen.getByText("Casa do Vale")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Trocar residência" })).toBeInTheDocument();
         expect(
-            screen.getByRole("link", { name: "Configurações" }).querySelector("svg")
+            screen.getByRole("button", { name: "Ativar tema escuro" }).querySelector("svg")
         ).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Abrir configurações da conta" })).toHaveAttribute(
+            "href",
+            "/settings?section=account"
+        );
         expect(screen.getByLabelText("Notificações").querySelector("svg")).toBeInTheDocument();
         const header = container.querySelector("header");
         expect(header).toHaveClass("md:fixed", "md:left-[220px]", "z-40");
@@ -42,12 +55,29 @@ describe("AppPageHeader", () => {
         ).toBeInTheDocument();
     });
 
-    it("always renders a working, pointer-enabled settings link", () => {
-        render(<AppPageHeader greetingName="Ana" />);
+    it("switches from the current system theme and persists subsequent toggles", () => {
+        localStorage.setItem("fullhouse.theme", "system");
+        vi.stubGlobal("matchMedia", () => ({
+            matches: true,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+        }));
+        render(
+            <ThemeProvider>
+                <AppShellContext.Provider value>
+                    <AppPageHeader greetingName="Ana" global />
+                </AppShellContext.Provider>
+            </ThemeProvider>
+        );
 
-        const settings = screen.getByRole("link", { name: "Configurações" });
-        expect(settings).toHaveAttribute("href", "/settings");
-        expect(settings).toHaveClass("cursor-pointer");
+        expect(document.documentElement).toHaveClass("dark");
+        fireEvent.click(screen.getByRole("button", { name: "Ativar tema claro" }));
+        expect(document.documentElement).not.toHaveClass("dark");
+        expect(localStorage.getItem("fullhouse.theme")).toBe("light");
+
+        fireEvent.click(screen.getByRole("button", { name: "Ativar tema escuro" }));
+        expect(document.documentElement).toHaveClass("dark");
+        expect(localStorage.getItem("fullhouse.theme")).toBe("dark");
     });
 
     it("does not render a page-specific header inside the shared app shell", () => {

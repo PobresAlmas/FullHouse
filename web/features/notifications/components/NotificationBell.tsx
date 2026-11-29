@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { useRouter } from "next/navigation";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Bell } from "lucide-react";
@@ -239,9 +240,7 @@ function SignedInNotificationBell({
                         </p>
                     )}
                     {loading ? (
-                        <p role="status" className="py-4 text-center text-sm text-[#77717c]">
-                            Carregando...
-                        </p>
+                        <LoadingPlaceholder label="Carregando..." />
                     ) : notifications.length === 0 ? (
                         <p className="py-4 text-center text-sm text-[#77717c]">
                             Nenhuma notificação.

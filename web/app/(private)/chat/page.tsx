@@ -1,6 +1,8 @@
 "use client";
 
 import { FormEvent, Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
+import styles from "./chat.module.css";
 import { AppPageHeader } from "@/components/layout/AppPageHeader";
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { useAuth } from "@/features/auth/hooks/useAuth";
@@ -20,6 +22,7 @@ export default function ChatPage() {
     const [residences, setResidences] = useState<Residence[]>([]);
     const [residenceId, setResidenceId] = useState("");
     const [messages, setMessages] = useState<ChatMessage[]>([]);
+    const [loading, setLoading] = useState(true);
     const [draft, setDraft] = useState("");
     const [error, setError] = useState("");
     const [connected, setConnected] = useState(false);
@@ -61,8 +64,13 @@ export default function ChatPage() {
                 if (!active) return;
                 setResidences(items);
                 setResidenceId(items[0]?.id ?? "");
+                if (items.length === 0) setLoading(false);
             })
-            .catch(() => setError("Não foi possível carregar suas residências."));
+            .catch(() => {
+                if (!active) return;
+                setError("Não foi possível carregar suas residências.");
+                setLoading(false);
+            });
         return () => {
             active = false;
         };
@@ -91,6 +99,9 @@ export default function ChatPage() {
             })
             .catch(() => {
                 if (active) setError("Não foi possível carregar o chat desta residência.");
+            })
+            .finally(() => {
+                if (active) setLoading(false);
             });
         eventSource = createChatEventSource(residenceId);
         eventSource.onopen = () => {
@@ -164,6 +175,8 @@ export default function ChatPage() {
     }
 
     function changeResidence(id: string) {
+        if (id === residenceId) return;
+        setLoading(true);
         lastMessageId.current = "";
         setMessages([]);
         setUnreadStartIndex(null);
@@ -188,6 +201,7 @@ export default function ChatPage() {
                     greetingName={user?.name ?? "Morador"}
                     residenceName={residences.find((item) => item.id === residenceId)?.name}
                     subtitle="Converse com os moradores da residência."
+                    residencePending={loading && !residenceId}
                     residenceControl={
                         <ResidenceSelector
                             residences={residences}
@@ -222,7 +236,10 @@ export default function ChatPage() {
                         onScroll={handleMessagesScroll}
                         className="mx-auto min-h-0 w-full max-w-3xl flex-1 space-y-2 overflow-y-auto pr-1"
                     >
-                        {messages.length === 0 && (
+                        {loading && messages.length === 0 && (
+                            <LoadingPlaceholder label="Carregando mensagens da casa…" />
+                        )}
+                        {!loading && !error && messages.length === 0 && (
                             <p className="text-sm text-slate-500">
                                 Ainda não há mensagens nesta conversa.
                             </p>
@@ -279,13 +296,13 @@ export default function ChatPage() {
                                                     ? unreadMessageElement
                                                     : undefined
                                             }
-                                            className={`w-fit max-w-[88%] rounded-2xl border px-4 py-3 transition-colors sm:max-w-[75%] ${isUnread ? "border-[#b9d5aa] bg-[#f0f7ec]" : isOwnMessage ? "border-[#d4e4cc] bg-[#edf5e9]" : "border-transparent bg-[#f7f5f8]"}`}
+                                            className={`w-fit max-w-[88%] rounded-2xl border px-4 py-3 transition-colors sm:max-w-[75%] ${isUnread ? styles.unread : isOwnMessage ? styles.sent : styles.received}`}
                                         >
                                             <div className="flex items-baseline justify-between gap-6">
                                                 <strong className="text-sm">
                                                     {message.author.name}
                                                 </strong>
-                                                <time className="shrink-0 text-[11px] text-slate-500">
+                                                <time className="shrink-0 text-[11px] text-muted-foreground">
                                                     {messageDate.toLocaleTimeString("pt-BR", {
                                                         hour: "2-digit",
                                                         minute: "2-digit",

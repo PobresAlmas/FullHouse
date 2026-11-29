@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import { Check, ImagePlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -157,7 +158,7 @@ export function ProfileSettingsContent() {
         <div className="min-w-0">
             <main className="grid gap-4">
                 {authLoading ? (
-                    <p role="status">Carregando perfil...</p>
+                    <LoadingPlaceholder label="Carregando perfil..." />
                 ) : (
                     <div className="grid gap-6">
                         <section

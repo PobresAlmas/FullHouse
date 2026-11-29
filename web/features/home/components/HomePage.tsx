@@ -1,6 +1,6 @@
 "use client";
-import { SystemSelect } from "@/components/ui/system-select";
 
+import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { AppPageHeader } from "@/components/layout/AppPageHeader";
+import { ResidenceScopeControl } from "@/components/layout/ResidenceScopeControl";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/auth/hooks/useAuth";
@@ -426,6 +427,7 @@ export function HomePage() {
                 <AppPageHeader
                     greetingName={userName}
                     residenceName={context === "residence" ? selectedResidence?.name : undefined}
+                    residencePending={loadingResidences && context === "residence"}
                     subtitle={
                         context === "personal"
                             ? "Seu espaço pessoal"
@@ -433,42 +435,16 @@ export function HomePage() {
                     }
                     residenceControl={
                         !loadingResidences && !residenceError ? (
-                            <div
-                                className="flex rounded-xl bg-[#e8e7eb] p-1"
-                                aria-label="Contexto da Home"
-                            >
-                                <button
-                                    type="button"
-                                    onClick={() => setContext("personal")}
-                                    aria-pressed={context === "personal"}
-                                    className={`min-w-28 rounded-lg px-5 py-2 text-xs ${context === "personal" ? "bg-[#4e812f] text-white" : "text-[#3e3a41]"}`}
-                                >
-                                    Pessoal
-                                </button>
-                                {residences.length <= 1 ? (
-                                    <button
-                                        type="button"
-                                        onClick={() => setContext("residence")}
-                                        aria-pressed={context === "residence"}
-                                        className={`rounded-lg px-5 py-2 text-xs ${context === "residence" ? "bg-[#4e812f] text-white" : "text-[#3e3a41]"}`}
-                                    >
-                                        {selectedResidence?.name ?? "Início"}
-                                    </button>
-                                ) : (
-                                    <SystemSelect
-                                        aria-label="Residência"
-                                        value={selectedId}
-                                        onChange={(event) => chooseResidence(event.target.value)}
-                                        className="max-w-48 rounded-lg bg-[#4e812f] px-3 py-2 text-xs text-white outline-none focus-visible:ring-2 focus-visible:ring-[#4e812f]"
-                                    >
-                                        {residences.map((residence) => (
-                                            <option key={residence.id} value={residence.id}>
-                                                {residence.name}
-                                            </option>
-                                        ))}
-                                    </SystemSelect>
-                                )}
-                            </div>
+                            <ResidenceScopeControl
+                                label="Contexto da Home"
+                                personal={context === "personal"}
+                                houseName="Início"
+                                residences={residences}
+                                residenceId={selectedId}
+                                onPersonal={() => setContext("personal")}
+                                onHouse={() => setContext("residence")}
+                                onResidenceChange={chooseResidence}
+                            />
                         ) : null
                     }
                     profile={
@@ -526,10 +502,15 @@ export function HomePage() {
                 />
 
                 <div className="p-5 md:p-6">
-                    {loadingResidences ? (
-                        <p role="status" className="text-sm text-[#77717a]">
-                            Carregando suas residências…
-                        </p>
+                    {loadingResidences || isContextLoading ? (
+                        <LoadingPlaceholder
+                            label={
+                                loadingResidences
+                                    ? "Carregando suas residências…"
+                                    : "Atualizando painel…"
+                            }
+                            className="min-h-40"
+                        />
                     ) : residenceError ? (
                         <section
                             className="max-w-2xl rounded-xl border border-red-200 bg-white p-6"
@@ -613,11 +594,6 @@ export function HomePage() {
                                     >
                                         Tentar novamente
                                     </button>
-                                </p>
-                            )}
-                            {isContextLoading && (
-                                <p role="status" className="mb-3 text-xs text-[#8d8790]">
-                                    Atualizando painel…
                                 </p>
                             )}
                             <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(360px,1fr)]">

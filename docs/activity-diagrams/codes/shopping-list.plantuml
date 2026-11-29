@@ -1,0 +1,53 @@
+@startuml
+!include activity-style.iuml
+title Lista de compras da casa e pessoal
+
+|Usuário|
+start
+:Abrir Lista de compras;
+:Escolher Casa ou Pessoal, quando disponível;
+|Sistema|
+if () then ([Casa])
+  :Verificar participação ativa e carregar lista da casa;
+else ([Pessoal])
+  :Carregar somente os itens da conta autenticada;
+endif
+:Mostrar itens pendentes e comprados
+e as ações permitidas;
+|Usuário|
+while () is ([operar sobre a lista])
+  switch (Ação)
+    case ([adicionar ou editar])
+      :Informar nome, quantidade e unidade opcionais,
+e observação;
+      |Sistema|
+      :Validar nome e combinação de quantidade e unidade;
+      if () then ([novo item com nome já pendente])
+        :Avisar sobre item duplicado;
+        |Usuário|
+        :Confirmar inclusão ou voltar ao formulário;
+      endif
+    case ([marcar ou desmarcar compra])
+      |Usuário|
+      :Alternar entre Comprado e Pendente;
+    case ([excluir])
+      |Usuário|
+      :Solicitar exclusão e decidir se confirma;
+  endswitch
+  |Sistema|
+  if () then ([operação confirmada e dados válidos])
+    :Verificar propriedade ou permissão no escopo,
+e versão do item existente;
+    if () then ([operação aceita])
+      :Salvar a alteração e atualizar a lista;
+    else ([falha])
+      :Informar o erro e recarregar a lista
+se houve edição concorrente;
+    endif
+  else ([cancelamento ou dados inválidos])
+    :Manter a lista e sinalizar erros do formulário;
+  endif
+  |Usuário|
+endwhile ([encerrar])
+stop
+@enduml
