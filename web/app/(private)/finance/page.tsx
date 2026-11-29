@@ -2913,9 +2913,9 @@ function ExpenseRow({
                                 type="button"
                                 aria-label={`Excluir ${expense.description}`}
                                 onClick={() => onDelete(expense)}
-                                className="grid size-7 place-items-center rounded border border-red-300 text-red-600 hover:bg-red-50"
+                                className={`${expenseActionClass} border-destructive/65 text-destructive enabled:hover:border-destructive`}
                             >
-                                <Trash2 size={14} />
+                                <Trash2 size={15} aria-hidden="true" />
                             </button>
                         </div>
                     </>
@@ -2988,9 +2988,9 @@ function ExpenseModal({
                                 type="button"
                                 aria-label="Excluir despesa"
                                 onClick={onDelete}
-                                className="grid size-8 place-items-center rounded text-red-600 hover:bg-red-50"
+                                className="grid size-8 place-items-center rounded text-destructive transition-colors hover:bg-destructive/15"
                             >
-                                <Trash2 size={18} />
+                                <Trash2 size={18} aria-hidden="true" />
                             </button>
                         )}
                         <button
