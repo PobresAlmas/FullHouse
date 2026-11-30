@@ -36,6 +36,7 @@ describe("Expenses HTTP API (e2e)", () => {
         findAvailableHomes: vi.fn(),
         findAvailableSubgroups: vi.fn(),
         findHomeMembers: vi.fn(),
+        getHomeInsights: vi.fn(),
         createSubgroup: vi.fn(),
         findAll: vi.fn(),
         create: vi.fn(),
@@ -48,6 +49,27 @@ describe("Expenses HTTP API (e2e)", () => {
         expensesService.findAvailableHomes.mockResolvedValue([{ id: HOME_ID, name: "Grifinória" }]);
         expensesService.findAvailableSubgroups.mockResolvedValue([]);
         expensesService.findHomeMembers.mockResolvedValue([{ id: MEMBER_ID, name: "Ana" }]);
+        expensesService.getHomeInsights.mockResolvedValue({
+            period: {
+                from: "2026-11-01",
+                to: "2026-11-30",
+                timeZone: "America/Fortaleza",
+                today: "2026-11-27",
+            },
+            summary: {
+                dueAmount: "80.00",
+                paidAmount: "40.00",
+                pendingAmount: "40.00",
+                overdueAmount: "0.00",
+                paidPercentage: 50,
+                unallocatedExpenseCount: 0,
+                unallocatedExpenseAmount: "0.00",
+            },
+            members: [],
+            wholeBillsPaidByMember: [],
+            monthly: [],
+            overdueAllocations: [],
+        });
         expensesService.createSubgroup.mockResolvedValue({
             id: "subgroup-id",
             name: "Café",
@@ -72,6 +94,9 @@ describe("Expenses HTTP API (e2e)", () => {
     it("requires authentication", async () => {
         await request(app.getHttpServer()).get("/expenses").expect(401);
         await request(app.getHttpServer()).get(`/expenses/homes/${HOME_ID}/members`).expect(401);
+        await request(app.getHttpServer())
+            .get(`/expenses/homes/${HOME_ID}/insights?from=2026-11-01&to=2026-11-30`)
+            .expect(401);
         await request(app.getHttpServer()).post("/expenses/subgroups").send({}).expect(401);
         await request(app.getHttpServer()).post("/expenses").send(payload).expect(401);
         await request(app.getHttpServer()).put(`/expenses/${EXPENSE_ID}`).send(payload).expect(401);
@@ -104,6 +129,41 @@ describe("Expenses HTTP API (e2e)", () => {
             { ...subgroupPayload, name: "Café" },
             USER_ID
         );
+    });
+
+    it("returns authenticated Insights and validates query filters", async () => {
+        const cookie = await authenticatedCookie();
+        const query = {
+            from: "2026-11-01",
+            to: "2026-11-30",
+            participationId: MEMBER_ID,
+            subgroupId: "1f9ec08a-86c3-4d04-a8ce-012263852278",
+            status: "OVERDUE",
+        };
+        const response = await request(app.getHttpServer())
+            .get(`/expenses/homes/${HOME_ID}/insights`)
+            .query(query)
+            .set("Cookie", cookie)
+            .expect(200);
+
+        expect(response.body).toMatchObject({
+            period: { from: query.from, to: query.to, timeZone: "America/Fortaleza" },
+            summary: { dueAmount: "80.00", paidAmount: "40.00", paidPercentage: 50 },
+        });
+        expect(expensesService.getHomeInsights).toHaveBeenCalledWith(HOME_ID, USER_ID, query);
+
+        for (const invalidQuery of [
+            { from: "2026-11-01", to: "2026-11-30", status: "INVALID" },
+            { from: "2026-11-01", to: "2026-11-30", participationId: "not-a-uuid" },
+            { from: "2026/11/01", to: "2026-11-30" },
+        ]) {
+            await request(app.getHttpServer())
+                .get(`/expenses/homes/${HOME_ID}/insights`)
+                .query(invalidQuery)
+                .set("Cookie", cookie)
+                .expect(400);
+        }
+        expect(expensesService.getHomeInsights).toHaveBeenCalledOnce();
     });
 
     it("validates subgroup input with HTTP 400 and preserves access errors", async () => {

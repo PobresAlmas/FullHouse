@@ -5,6 +5,7 @@ import {
     createExpenseSubgroup,
     deleteExpense,
     getExpenseHomeMembers,
+    getExpenseInsights,
     getExpenses,
     updateExpense,
 } from "../expenses.api";
@@ -65,6 +66,43 @@ describe("expenses API client", () => {
             homeId: "home-id",
             name: "Café",
             memberIds: ["member-id"],
+        });
+    });
+
+    it("requests residence Insights with the selected date, resident, subgroup, and status filters", async () => {
+        const query = {
+            from: "2026-11-01",
+            to: "2026-11-30",
+            participationId: "member-id",
+            subgroupId: "group-id",
+            status: "OVERDUE" as const,
+        };
+        const result = {
+            period: {
+                from: query.from,
+                to: query.to,
+                timeZone: "America/Fortaleza",
+                today: "2026-11-27",
+            },
+            summary: {
+                dueAmount: "30.00",
+                paidAmount: "0.00",
+                pendingAmount: "30.00",
+                overdueAmount: "30.00",
+                paidPercentage: 0,
+                unallocatedExpenseCount: 0,
+                unallocatedExpenseAmount: "0.00",
+            },
+            members: [],
+            wholeBillsPaidByMember: [],
+            monthly: [],
+            overdueAllocations: [],
+        };
+        vi.mocked(api.get).mockResolvedValue({ data: result });
+
+        await expect(getExpenseInsights("home-id", query)).resolves.toEqual(result);
+        expect(api.get).toHaveBeenCalledWith("/expenses/homes/home-id/insights", {
+            params: query,
         });
     });
 
