@@ -41,7 +41,7 @@ import { NotificationsModule } from "./notifications/notifications.module.js";
                 MINIO_PUBLIC_URL_PREFIX: Joi.string()
                     .uri({ scheme: ["http", "https"] })
                     .allow(""),
-                MINIO_MANAGE_PUBLIC_POLICY: Joi.boolean().default(true),
+                MINIO_MANAGE_PUBLIC_POLICY: Joi.boolean(),
                 MINIO_ACCESS_KEY: Joi.string().required(),
                 MINIO_SECRET_KEY: Joi.string().required(),
                 MINIO_BUCKET: Joi.string().required(),

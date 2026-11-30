@@ -33,6 +33,16 @@ describe("StorageService", () => {
     let send: ReturnType<typeof vi.fn>;
 
     beforeEach(() => {
+        vi.mocked(config.getOrThrow).mockImplementation(
+            (key: string) =>
+                ({
+                    MINIO_ENDPOINT: "http://minio:9000",
+                    MINIO_REGION: "us-east-1",
+                    MINIO_ACCESS_KEY: "key",
+                    MINIO_SECRET_KEY: "secret",
+                    MINIO_BUCKET: "fullhouse",
+                })[key] as string
+        );
         vi.mocked(config.get).mockImplementation(
             (key: string) =>
                 ({
@@ -82,7 +92,7 @@ describe("StorageService", () => {
                 (
                     ({
                         MINIO_PUBLIC_URL_PREFIX: "https://images.example.com",
-                        MINIO_MANAGE_PUBLIC_POLICY: false,
+                        MINIO_MANAGE_PUBLIC_POLICY: "false",
                     }) as Record<string, string | boolean>
                 )[key]
         );
@@ -98,6 +108,41 @@ describe("StorageService", () => {
 
         expect(url).toMatch(
             /^https:\/\/images\.example\.com\/avatars\/[0-9a-f-]{36}-avatar\.png$/i
+        );
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(send.mock.calls[0][0]).toBeInstanceOf(PutObjectCommand);
+    });
+
+    it("skips bucket policy APIs by default for Supabase S3 endpoints", async () => {
+        vi.mocked(config.getOrThrow).mockImplementation(
+            (key: string) =>
+                ({
+                    MINIO_ENDPOINT: "https://project-ref.storage.supabase.co/storage/v1/s3",
+                    MINIO_REGION: "us-east-1",
+                    MINIO_ACCESS_KEY: "key",
+                    MINIO_SECRET_KEY: "secret",
+                    MINIO_BUCKET: "fullhouse",
+                })[key] as string
+        );
+        vi.mocked(config.get).mockImplementation(
+            (key: string) =>
+                ({
+                    MINIO_PUBLIC_URL_PREFIX:
+                        "https://project-ref.supabase.co/storage/v1/object/public/fullhouse",
+                    MINIO_MANAGE_PUBLIC_POLICY: true,
+                })[key]
+        );
+        service = new StorageService(config as ConfigService);
+        (service as { s3: { send: typeof send } }).s3.send = send;
+
+        const url = await service.upload({
+            originalname: "avatar.png",
+            buffer: Buffer.from("image"),
+            mimetype: "image/png",
+        });
+
+        expect(url).toMatch(
+            /^https:\/\/project-ref\.supabase\.co\/storage\/v1\/object\/public\/fullhouse\/avatars\/[0-9a-f-]{36}-avatar\.png$/i
         );
         expect(send).toHaveBeenCalledTimes(1);
         expect(send.mock.calls[0][0]).toBeInstanceOf(PutObjectCommand);
