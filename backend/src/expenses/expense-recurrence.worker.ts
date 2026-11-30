@@ -28,7 +28,7 @@ export class ExpenseRecurrenceWorker implements OnModuleInit, OnModuleDestroy {
         } catch (error) {
             this.logger.error(
                 "Falha ao processar séries de despesas recorrentes",
-                error instanceof Error ? error.stack : String(error)
+                error instanceof Error ? error.stack : String(error),
             );
         } finally {
             this.running = false;

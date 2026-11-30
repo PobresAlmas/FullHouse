@@ -38,8 +38,7 @@ export function subscribeNotifications(
     onUpdate: (response: NotificationsResponse) => void,
     onError?: (event: Event) => void
 ) {
-    const baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000";
-    const source = new EventSource(`${baseUrl}/notifications/stream`, {
+    const source = new EventSource("/backend/notifications/stream", {
         withCredentials: true,
     });
     source.onmessage = (event) => {

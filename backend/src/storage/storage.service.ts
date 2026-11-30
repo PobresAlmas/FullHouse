@@ -14,6 +14,14 @@ export class StorageService {
     private pendingPublicPolicy: Promise<void> = Promise.resolve();
 
     constructor(private readonly configService: ConfigService) {
+        const publicUrlPrefix = this.configService.get<string>("MINIO_PUBLIC_URL_PREFIX");
+        const publicEndpoint = this.configService.get<string>("MINIO_PUBLIC_ENDPOINT");
+        if (process.env.NODE_ENV === "production" && !publicUrlPrefix && !publicEndpoint) {
+            throw new Error(
+                "Configure MINIO_PUBLIC_URL_PREFIX ou MINIO_PUBLIC_ENDPOINT em produção para que as imagens sejam acessíveis."
+            );
+        }
+
         this.s3 = new S3Client({
             endpoint: this.configService.getOrThrow<string>("MINIO_ENDPOINT"),
 
@@ -40,7 +48,11 @@ export class StorageService {
             })
         );
 
-        if (folder === "avatars" || folder === "room-listings") {
+        const managePublicPolicy = this.configService.get<boolean>(
+            "MINIO_MANAGE_PUBLIC_POLICY",
+            true
+        );
+        if (managePublicPolicy && (folder === "avatars" || folder === "room-listings")) {
             // Concurrent uploads must not overwrite one another's bucket policy updates.
             const update = this.pendingPublicPolicy.then(() =>
                 this.allowPublicRead(bucket, folder)
@@ -49,9 +61,13 @@ export class StorageService {
             await update;
         }
 
+        const configuredPublicUrlPrefix = this.configService.get<string>("MINIO_PUBLIC_URL_PREFIX");
+        if (configuredPublicUrlPrefix)
+            return `${configuredPublicUrlPrefix.replace(/\/+$/, "")}/${key}`;
+
         const publicEndpoint =
             this.configService.get<string>("MINIO_PUBLIC_ENDPOINT") ?? "http://localhost:9000";
-        return `${publicEndpoint.replace(/\/$/, "")}/${bucket}/${key}`;
+        return `${publicEndpoint.replace(/\/+$/, "")}/${bucket}/${key}`;
     }
 
     private async allowPublicRead(bucket: string, folder: "avatars" | "room-listings") {
