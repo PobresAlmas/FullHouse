@@ -1,0 +1,9 @@
+localhost {
+	@backend {
+		path /
+	}
+
+	handle @backend {
+		reverse_proxy api:3000
+	}
+}
