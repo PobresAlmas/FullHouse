@@ -1,6 +1,5 @@
 import {
     BadRequestException,
-    ForbiddenException,
     Injectable,
     NotFoundException,
 } from "@nestjs/common";
@@ -9,63 +8,12 @@ import { Prisma } from "../generated/prisma/client.js";
 import { CreateExpenseDto, ExpensePaymentStatus } from "./dto/create-expense.dto.js";
 import { UpdateExpenseDto } from "./dto/update-expense.dto.js";
 import { CreateExpenseSubgroupDto } from "./dto/create-expense-subgroup.dto.js";
+import { ExpenseRecurrenceRepository } from "./expense-recurrence.repository.js";
+import { ExpenseHouseRepository } from "./expense-house.repository.js";
+import { nextExpenseOccurrence } from "./expense-recurrence-calendar.js";
+import { resolveSplits, splitAmountInCents } from "./expense-splits.js";
 
-function splitAmountInCents(amount: string, participationIds: string[]) {
-    const [whole, fraction = ""] = amount.replace(",", ".").split(".");
-    const cents = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"));
-    const members = [...participationIds].sort();
-    const count = BigInt(members.length);
-    const base = cents / count;
-    const remainder = Number(cents % count);
-
-    return members.map((participationId, index) => {
-        const memberCents = base + (index < remainder ? 1n : 0n);
-        const value = `${memberCents / 100n}.${String(memberCents % 100n).padStart(2, "0")}`;
-        return { participationId, value };
-    });
-}
-
-function resolveSplits(
-    totalAmount: string,
-    participationIds: string[],
-    customAllocations?: { participationId: string; amount: string }[]
-) {
-    if (!customAllocations) return splitAmountInCents(totalAmount, participationIds);
-
-    const expected = new Set(participationIds);
-    const provided = new Set(customAllocations.map((allocation) => allocation.participationId));
-    if (
-        customAllocations.length !== participationIds.length ||
-        provided.size !== customAllocations.length ||
-        [...expected].some((id) => !provided.has(id))
-    ) {
-        throw new BadRequestException(
-            "Informe exatamente uma divisão para cada participante ativo do subgrupo."
-        );
-    }
-
-    const toCents = (value: string) => {
-        const [whole, fraction = ""] = value.replace(",", ".").split(".");
-        return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"));
-    };
-    const totalCents = toCents(totalAmount);
-    const allocatedCents = customAllocations.reduce(
-        (sum, allocation) => sum + toCents(allocation.amount),
-        0n
-    );
-    if (allocatedCents !== totalCents) {
-        throw new BadRequestException(
-            "A soma das partes deve ser igual ao valor total da despesa."
-        );
-    }
-    return customAllocations.map(({ participationId, amount }) => {
-        const cents = toCents(amount);
-        return {
-            participationId,
-            value: `${cents / 100n}.${String(cents % 100n).padStart(2, "0")}`,
-        };
-    });
-}
+export { resolveSplits } from "./expense-splits.js";
 
 type PersonalExpenseView = {
     id: string;
@@ -83,64 +31,113 @@ type PersonalExpenseView = {
     paidAt: string | null;
     paymentStatus: "PAID" | "PENDING";
     proofs: { id: string; url: string; type: "IMAGEM" | "PDF" }[];
+    recurrence: {
+        id: string;
+        description?: string;
+        amount?: string;
+        allocationStrategy: "IGUALITARIO" | "PERSONALIZADO" | "PERCENTUAL";
+        allocations: unknown;
+        frequency: "WEEKLY" | "MONTHLY" | "YEARLY";
+        startDate: string;
+        endDate: string | null;
+        occurrenceDate: string | null;
+        status: "ACTIVE" | "ENDED" | "BLOCKED";
+        manuallyEnded: boolean;
+        canManage: boolean;
+        blockedReason?: string | null;
+    } | null;
 };
+
+const recurrenceSelect = {
+    id: true,
+    descricao: true,
+    valor_total: true,
+    estrategia_rateio: true,
+    rateio_personalizado: true,
+    frequencia: true,
+    data_inicio: true,
+    data_fim: true,
+    proxima_data: true,
+    encerrada_manualmente: true,
+    bloqueada_em: true,
+    motivo_bloqueio: true,
+} as const;
+
+function mapRecurrenceView(
+    recurrence: {
+        id: string;
+        descricao: string;
+        valor_total: { toFixed: (digits: number) => string };
+        estrategia_rateio: "IGUALITARIO" | "PERSONALIZADO" | "PERCENTUAL";
+        rateio_personalizado: unknown;
+        frequencia: "WEEKLY" | "MONTHLY" | "YEARLY";
+        data_inicio: Date;
+        data_fim: Date | null;
+        proxima_data: Date;
+        encerrada_manualmente: boolean;
+        bloqueada_em: Date | null;
+        motivo_bloqueio: string | null;
+    } | null,
+    occurrenceDate: Date | null,
+    canManage: boolean
+) {
+    if (!recurrence) return null;
+    const endDate = recurrence.data_fim?.toISOString().slice(0, 10) ?? null;
+    const cursor = recurrence.proxima_data.toISOString().slice(0, 10);
+    const status = recurrence.encerrada_manualmente
+        ? "ENDED"
+        : recurrence.bloqueada_em
+          ? "BLOCKED"
+          : endDate && cursor > endDate
+            ? "ENDED"
+            : "ACTIVE";
+    return {
+        id: recurrence.id,
+        allocationStrategy: recurrence.estrategia_rateio,
+        allocations: canManage ? recurrence.rateio_personalizado : null,
+        ...(canManage
+            ? {
+                  description: recurrence.descricao,
+                  amount: recurrence.valor_total.toFixed(2),
+              }
+            : {}),
+        frequency: recurrence.frequencia,
+        startDate: recurrence.data_inicio.toISOString().slice(0, 10),
+        endDate,
+        occurrenceDate: occurrenceDate?.toISOString().slice(0, 10) ?? null,
+        status,
+        manuallyEnded: recurrence.encerrada_manualmente,
+        canManage,
+        ...(canManage && recurrence.bloqueada_em
+            ? { blockedReason: recurrence.motivo_bloqueio }
+            : {}),
+    } as const;
+}
 
 @Injectable()
 export class ExpensesRepository {
-    constructor(private readonly prisma: PrismaService) {}
+    private readonly recurrences: ExpenseRecurrenceRepository;
+    private readonly house: ExpenseHouseRepository;
+
+    constructor(private readonly prisma: PrismaService) {
+        this.recurrences = new ExpenseRecurrenceRepository(prisma);
+        this.house = new ExpenseHouseRepository(prisma);
+    }
 
     findAvailableHomes(userId: string) {
-        return this.prisma.casa.findMany({
-            where: {
-                status: "ATIVA",
-                excluido_em: null,
-                participacao: { some: { usuario_id: userId, data_saida: null } },
-            },
-            select: { id: true, nome: true },
-            orderBy: { nome: "asc" },
-        });
+        return this.house.findAvailableHomes(userId);
     }
 
     findActiveHomeMembers(homeId: string) {
-        return this.prisma.participacao.findMany({
-            where: { casa_id: homeId, data_saida: null },
-            select: {
-                id: true,
-                usuario: { select: { nome: true, apelido: true } },
-            },
-            orderBy: [{ usuario: { nome: "asc" } }, { id: "asc" }],
-        });
+        return this.house.findActiveHomeMembers(homeId);
     }
 
-    async hasParticipationInHome(homeId: string, participationId: string) {
-        const participation = await this.prisma.participacao.findFirst({
-            where: { id: participationId, casa_id: homeId },
-            select: { id: true },
-        });
-        return participation !== null;
+    hasParticipationInHome(homeId: string, participationId: string) {
+        return this.house.hasParticipationInHome(homeId, participationId);
     }
 
-    async hasVisibleSubgroup(homeId: string, subgroupId: string, userId: string) {
-        const subgroup = await this.prisma.subgrupo.findFirst({
-            where: {
-                id: subgroupId,
-                casa_id: homeId,
-                excluido_em: null,
-                OR: [
-                    {
-                        membro_subgrupo: {
-                            some: {
-                                saiu_em: null,
-                                participacao: { usuario_id: userId, data_saida: null },
-                            },
-                        },
-                    },
-                    { participacao: { usuario_id: userId, data_saida: null } },
-                ],
-            },
-            select: { id: true },
-        });
-        return subgroup !== null;
+    hasVisibleSubgroup(homeId: string, subgroupId: string, userId: string) {
+        return this.house.hasVisibleSubgroup(homeId, subgroupId, userId);
     }
 
     findInsightsExpenses(
@@ -150,374 +147,31 @@ export class ExpensesRepository {
         to: string,
         subgroupId?: string
     ) {
-        return this.prisma.despesa.findMany({
-            where: {
-                casa_id: homeId,
-                escopo: "CASA",
-                status: { not: "CANCELADA" },
-                data_vencimento: {
-                    gte: new Date(`${from}T00:00:00.000Z`),
-                    lte: new Date(`${to}T00:00:00.000Z`),
-                },
-                ...(subgroupId ? { subgrupo_id: subgroupId } : {}),
-                OR: [
-                    { subgrupo_id: null },
-                    {
-                        subgrupo: {
-                            is: {
-                                excluido_em: null,
-                                OR: [
-                                    {
-                                        membro_subgrupo: {
-                                            some: {
-                                                saiu_em: null,
-                                                participacao: {
-                                                    usuario_id: userId,
-                                                    data_saida: null,
-                                                },
-                                            },
-                                        },
-                                    },
-                                    {
-                                        participacao: {
-                                            usuario_id: userId,
-                                            data_saida: null,
-                                        },
-                                    },
-                                ],
-                            },
-                        },
-                    },
-                ],
-            },
-            select: {
-                id: true,
-                descricao: true,
-                valor_total: true,
-                data_vencimento: true,
-                status: true,
-                participacao: {
-                    select: {
-                        id: true,
-                        data_saida: true,
-                        usuario: { select: { nome: true, apelido: true } },
-                    },
-                },
-                subgrupo: { select: { id: true, nome: true } },
-                rateio_despesa: {
-                    orderBy: [{ participacao: { usuario: { nome: "asc" } } }, { id: "asc" }],
-                    select: {
-                        id: true,
-                        participacao_id: true,
-                        valor_devido: true,
-                        pago: true,
-                        participacao: {
-                            select: {
-                                id: true,
-                                data_saida: true,
-                                usuario: { select: { nome: true, apelido: true } },
-                            },
-                        },
-                    },
-                },
-            },
-            orderBy: [{ data_vencimento: "asc" }, { id: "asc" }],
-        });
+        return this.house.findInsightsExpenses(homeId, userId, from, to, subgroupId);
     }
 
     createSubgroup(data: CreateExpenseSubgroupDto, creatorParticipationId: string) {
-        return this.prisma.$transaction(async (transaction) => {
-            const home = await transaction.casa.findFirst({
-                where: {
-                    id: data.homeId,
-                    status: "ATIVA",
-                    excluido_em: null,
-                    participacao: {
-                        some: { id: creatorParticipationId, data_saida: null },
-                    },
-                },
-                select: { id: true, nome: true },
-            });
-            if (!home) throw new NotFoundException("A residência não está disponível.");
-
-            if (new Set(data.memberIds).size !== data.memberIds.length) {
-                throw new BadRequestException("Não repita participantes no subgrupo.");
-            }
-
-            const members = await transaction.participacao.findMany({
-                where: {
-                    id: { in: data.memberIds },
-                    casa_id: data.homeId,
-                    data_saida: null,
-                },
-                select: {
-                    id: true,
-                    usuario: { select: { nome: true, apelido: true } },
-                },
-            });
-            if (members.length !== data.memberIds.length) {
-                throw new BadRequestException(
-                    "Selecione somente moradores ativos desta residência."
-                );
-            }
-
-            const subgroup = await transaction.subgrupo.create({
-                data: {
-                    casa_id: home.id,
-                    nome: data.name.trim(),
-                    criado_por_participacao_id: creatorParticipationId,
-                },
-                select: { id: true, nome: true },
-            });
-            await transaction.membro_subgrupo.createMany({
-                data: data.memberIds.map((participationId) => ({
-                    subgrupo_id: subgroup.id,
-                    participacao_id: participationId,
-                })),
-            });
-
-            return {
-                id: subgroup.id,
-                name: subgroup.nome,
-                homeId: home.id,
-                homeName: home.nome,
-                members: members.map((member) => member.usuario.apelido || member.usuario.nome),
-                memberIds: members.map((member) => member.id),
-                memberDetails: members.map((member) => ({
-                    id: member.id,
-                    name: member.usuario.apelido || member.usuario.nome,
-                })),
-                canEdit: true,
-            };
-        });
+        return this.house.createSubgroup(data, creatorParticipationId);
     }
 
-    async updateSubgroup(id: string, userId: string, data: CreateExpenseSubgroupDto) {
-        return this.prisma.$transaction(async (transaction) => {
-            const subgroup = await transaction.subgrupo.findFirst({
-                where: {
-                    id,
-                    excluido_em: null,
-                    casa: {
-                        status: "ATIVA",
-                        excluido_em: null,
-                        participacao: { some: { usuario_id: userId, data_saida: null } },
-                    },
-                },
-                select: {
-                    id: true,
-                    casa_id: true,
-                    criado_por_participacao_id: true,
-                    participacao: { select: { usuario_id: true } },
-                },
-            });
-            if (!subgroup) throw new NotFoundException("O subgrupo não está disponível.");
-            if (subgroup.participacao.usuario_id !== userId) {
-                throw new ForbiddenException("Somente quem criou o subgrupo pode editá-lo.");
-            }
-            if (subgroup.casa_id !== data.homeId) {
-                throw new BadRequestException(
-                    "O subgrupo não pode ser transferido para outra residência."
-                );
-            }
-            if (new Set(data.memberIds).size !== data.memberIds.length) {
-                throw new BadRequestException("Não repita participantes no subgrupo.");
-            }
-            const members = await transaction.participacao.findMany({
-                where: {
-                    id: { in: data.memberIds },
-                    casa_id: subgroup.casa_id,
-                    data_saida: null,
-                },
-                select: { id: true, usuario: { select: { nome: true, apelido: true } } },
-            });
-            if (members.length !== data.memberIds.length) {
-                throw new BadRequestException(
-                    "Selecione somente moradores ativos desta residência."
-                );
-            }
-
-            await transaction.subgrupo.update({
-                where: { id },
-                data: { nome: data.name.trim() },
-            });
-            const now = new Date();
-            await transaction.membro_subgrupo.updateMany({
-                where: {
-                    subgrupo_id: id,
-                    saiu_em: null,
-                    participacao_id: { notIn: data.memberIds },
-                },
-                data: { saiu_em: now },
-            });
-            for (const memberId of data.memberIds) {
-                await transaction.membro_subgrupo.upsert({
-                    where: {
-                        subgrupo_id_participacao_id: {
-                            subgrupo_id: id,
-                            participacao_id: memberId,
-                        },
-                    },
-                    create: { subgrupo_id: id, participacao_id: memberId },
-                    update: { saiu_em: null, entrou_em: now },
-                });
-            }
-
-            const home = await transaction.casa.findUniqueOrThrow({
-                where: { id: subgroup.casa_id },
-                select: { nome: true },
-            });
-            return {
-                id,
-                name: data.name.trim(),
-                homeId: subgroup.casa_id,
-                homeName: home.nome,
-                members: members.map((member) => member.usuario.apelido || member.usuario.nome),
-                memberIds: members.map((member) => member.id),
-                memberDetails: members.map((member) => ({
-                    id: member.id,
-                    name: member.usuario.apelido || member.usuario.nome,
-                })),
-                canEdit: true,
-            };
-        });
+    updateSubgroup(id: string, userId: string, data: CreateExpenseSubgroupDto) {
+        return this.house.updateSubgroup(id, userId, data);
     }
 
     findHomeForUser(homeId: string, userId: string) {
-        return this.prisma.casa.findFirst({
-            where: {
-                id: homeId,
-                status: "ATIVA",
-                excluido_em: null,
-                participacao: { some: { usuario_id: userId, data_saida: null } },
-            },
-            select: {
-                id: true,
-                participacao: {
-                    where: { usuario_id: userId, data_saida: null },
-                    select: { id: true },
-                    take: 1,
-                },
-            },
-        });
+        return this.house.findHomeForUser(homeId, userId);
     }
 
     findAvailableSubgroups(userId: string) {
-        return this.prisma.subgrupo.findMany({
-            where: {
-                excluido_em: null,
-                casa: {
-                    status: "ATIVA",
-                    participacao: {
-                        some: { usuario_id: userId, data_saida: null },
-                    },
-                },
-                OR: [
-                    {
-                        membro_subgrupo: {
-                            some: {
-                                saiu_em: null,
-                                participacao: { usuario_id: userId, data_saida: null },
-                            },
-                        },
-                    },
-                    { participacao: { usuario_id: userId, data_saida: null } },
-                ],
-            },
-            select: {
-                id: true,
-                nome: true,
-                casa: { select: { id: true, nome: true } },
-                membro_subgrupo: {
-                    where: { saiu_em: null, participacao: { data_saida: null } },
-                    select: {
-                        participacao_id: true,
-                        participacao: {
-                            select: { usuario: { select: { nome: true, apelido: true } } },
-                        },
-                    },
-                },
-            },
-            orderBy: [{ nome: "asc" }],
-        });
+        return this.house.findAvailableSubgroups(userId);
     }
 
     findAllSubgroupsForUser(userId: string) {
-        return this.prisma.subgrupo.findMany({
-            where: {
-                excluido_em: null,
-                casa: {
-                    status: "ATIVA",
-                    excluido_em: null,
-                    participacao: { some: { usuario_id: userId, data_saida: null } },
-                },
-            },
-            select: {
-                id: true,
-                nome: true,
-                casa: { select: { id: true, nome: true } },
-                participacao: { select: { usuario_id: true } },
-                membro_subgrupo: {
-                    where: { saiu_em: null, participacao: { data_saida: null } },
-                    select: {
-                        participacao_id: true,
-                        participacao: {
-                            select: { usuario: { select: { nome: true, apelido: true } } },
-                        },
-                    },
-                    orderBy: [{ entrou_em: "asc" }],
-                },
-            },
-            orderBy: [{ casa: { nome: "asc" } }, { nome: "asc" }],
-        });
+        return this.house.findAllSubgroupsForUser(userId);
     }
 
     findSubgroupForUser(subgroupId: string, userId: string) {
-        return this.prisma.subgrupo.findFirst({
-            where: {
-                id: subgroupId,
-                excluido_em: null,
-                casa: {
-                    participacao: {
-                        some: { usuario_id: userId, data_saida: null },
-                    },
-                },
-                OR: [
-                    {
-                        membro_subgrupo: {
-                            some: {
-                                saiu_em: null,
-                                participacao: { usuario_id: userId, data_saida: null },
-                            },
-                        },
-                    },
-                    { participacao: { usuario_id: userId, data_saida: null } },
-                    {
-                        casa: {
-                            participacao: {
-                                some: {
-                                    usuario_id: userId,
-                                    data_saida: null,
-                                    papel: { in: ["LIDER", "ADMINISTRADOR"] },
-                                },
-                            },
-                        },
-                    },
-                ],
-            },
-            select: {
-                id: true,
-                casa_id: true,
-                membro_subgrupo: {
-                    where: {
-                        saiu_em: null,
-                        participacao: { usuario_id: userId, data_saida: null },
-                    },
-                    select: { participacao_id: true },
-                    take: 1,
-                },
-            },
-        });
+        return this.house.findSubgroupForUser(subgroupId, userId);
     }
 
     create(
@@ -549,6 +203,7 @@ export class ExpensesRepository {
         const include = {
             subgrupo: { select: { id: true, nome: true } },
             casa: { select: { nome: true } },
+            recorrencia: { select: recurrenceSelect },
             participacao: {
                 select: { usuario: { select: { nome: true, apelido: true } } },
             },
@@ -597,7 +252,43 @@ export class ExpensesRepository {
                     "A divisão personalizada só está disponível em subgrupos."
                 );
             }
-            const expense = await transaction.despesa.create({ data: expenseData });
+            const recurrence = data.recurrence
+                ? await transaction.recorrencia_despesa.create({
+                      data: {
+                          escopo: "CASA",
+                          casa_id: casaId,
+                          usuario_id: null,
+                          criado_por_usuario_id: creatorUserId,
+                          responsavel_usuario_id: creatorUserId,
+                          subgrupo_id: subgroupId,
+                          descricao: data.description.trim(),
+                          valor_total: new Prisma.Decimal(data.amount.replace(",", ".")),
+                          estrategia_rateio: data.allocations ? "PERSONALIZADO" : "IGUALITARIO",
+                          rateio_personalizado: data.allocations
+                              ? (data.allocations as unknown as Prisma.InputJsonValue)
+                              : Prisma.JsonNull,
+                          frequencia: data.recurrence.frequency,
+                          data_inicio: new Date(`${data.date}T00:00:00.000Z`),
+                          data_fim: data.recurrence.endDate
+                              ? new Date(`${data.recurrence.endDate}T00:00:00.000Z`)
+                              : null,
+                          proxima_data: new Date(
+                              `${nextExpenseOccurrence(data.date, data.recurrence.frequency, 1)}T00:00:00.000Z`
+                          ),
+                      },
+                  })
+                : null;
+            const expense = await transaction.despesa.create({
+                data: {
+                    ...expenseData,
+                    ...(recurrence
+                        ? {
+                              recorrencia_id: recurrence.id,
+                              data_ocorrencia_original: new Date(`${data.date}T00:00:00.000Z`),
+                          }
+                        : {}),
+                },
+            });
             const splits = resolveSplits(data.amount, participationIds, data.allocations);
             await transaction.rateio_despesa.createMany({
                 data: splits.map(({ participationId, value }) => ({
@@ -612,36 +303,69 @@ export class ExpensesRepository {
 
     createPersonal(data: CreateExpenseDto, userId: string) {
         const paid = data.paymentStatus === ExpensePaymentStatus.PAID;
-        return this.prisma.despesa.create({
-            data: {
-                escopo: "INDIVIDUAL",
-                casa_id: null,
-                usuario_id: userId,
-                criado_por_usuario_id: userId,
-                subgrupo_id: null,
-                descricao: data.description.trim(),
-                valor_total: new Prisma.Decimal(data.amount.replace(",", ".")),
-                tipo: "VARIAVEL",
-                estrategia_rateio: "IGUALITARIO",
-                data_vencimento: new Date(`${data.date}T00:00:00.000Z`),
-                status: paid ? "QUITADA" : "ABERTA",
-                quitada_em: paid
-                    ? data.paymentDate
-                        ? new Date(`${data.paymentDate}T00:00:00.000Z`)
-                        : new Date()
-                    : null,
-                pago_por_participacao_id: null,
-            },
-            include: {
-                subgrupo: { select: { id: true, nome: true } },
-                casa: { select: { nome: true } },
-                participacao: {
-                    select: { usuario: { select: { nome: true, apelido: true } } },
+        const dueDate = new Date(`${data.date}T00:00:00.000Z`);
+        return this.prisma.$transaction(async (transaction) => {
+            const recurrence = data.recurrence
+                ? await transaction.recorrencia_despesa.create({
+                      data: {
+                          escopo: "INDIVIDUAL",
+                          casa_id: null,
+                          usuario_id: userId,
+                          criado_por_usuario_id: userId,
+                          responsavel_usuario_id: userId,
+                          subgrupo_id: null,
+                          descricao: data.description.trim(),
+                          valor_total: new Prisma.Decimal(data.amount.replace(",", ".")),
+                          estrategia_rateio: "IGUALITARIO",
+                          frequencia: data.recurrence.frequency,
+                          data_inicio: dueDate,
+                          data_fim: data.recurrence.endDate
+                              ? new Date(`${data.recurrence.endDate}T00:00:00.000Z`)
+                              : null,
+                          proxima_data: new Date(
+                              `${nextExpenseOccurrence(data.date, data.recurrence.frequency, 1)}T00:00:00.000Z`
+                          ),
+                      },
+                  })
+                : null;
+            return transaction.despesa.create({
+                data: {
+                    escopo: "INDIVIDUAL",
+                    casa_id: null,
+                    usuario_id: userId,
+                    criado_por_usuario_id: userId,
+                    subgrupo_id: null,
+                    descricao: data.description.trim(),
+                    valor_total: new Prisma.Decimal(data.amount.replace(",", ".")),
+                    tipo: "VARIAVEL",
+                    estrategia_rateio: "IGUALITARIO",
+                    data_vencimento: dueDate,
+                    status: paid ? "QUITADA" : "ABERTA",
+                    quitada_em: paid
+                        ? data.paymentDate
+                            ? new Date(`${data.paymentDate}T00:00:00.000Z`)
+                            : new Date()
+                        : null,
+                    pago_por_participacao_id: null,
+                    ...(recurrence
+                        ? {
+                              recorrencia_id: recurrence.id,
+                              data_ocorrencia_original: dueDate,
+                          }
+                        : {}),
                 },
-                comprovante_pagamento: {
-                    select: { id: true, arquivo_url: true, tipo_arquivo: true },
+                include: {
+                    subgrupo: { select: { id: true, nome: true } },
+                    casa: { select: { nome: true } },
+                    recorrencia: { select: recurrenceSelect },
+                    participacao: {
+                        select: { usuario: { select: { nome: true, apelido: true } } },
+                    },
+                    comprovante_pagamento: {
+                        select: { id: true, arquivo_url: true, tipo_arquivo: true },
+                    },
                 },
-            },
+            });
         });
     }
 
@@ -660,11 +384,42 @@ export class ExpensesRepository {
             include: {
                 subgrupo: { select: { id: true, nome: true } },
                 casa: { select: { nome: true } },
+                recorrencia: { select: recurrenceSelect },
                 participacao: {
                     select: { usuario: { select: { nome: true, apelido: true } } },
                 },
             },
         });
+    }
+
+    findExpenseRecurrence(id: string) {
+        return this.recurrences.findExpenseRecurrence(id);
+    }
+
+    hasActiveHomeMember(homeId: string, userId: string) {
+        return this.recurrences.hasActiveHomeMember(homeId, userId);
+    }
+
+    updateExpenseRecurrence(
+        id: string,
+        data: {
+            description?: string;
+            amount?: string;
+            endDate?: string | null;
+            allocations?: { participationId: string; amount: string }[] | null;
+            assumeResponsibility?: boolean;
+        },
+        userId: string
+    ) {
+        return this.recurrences.updateExpenseRecurrence(id, data, userId);
+    }
+
+    endExpenseRecurrence(id: string) {
+        return this.recurrences.endExpenseRecurrence(id);
+    }
+
+    generateDueExpenseRecurrences(throughDate: string, batchSize = 100) {
+        return this.recurrences.generateDueExpenseRecurrences(throughDate, batchSize);
     }
 
     findEditableExpense(id: string, userId: string) {
@@ -934,6 +689,7 @@ export class ExpensesRepository {
                 include: {
                     subgrupo: { select: { id: true, nome: true } },
                     casa: { select: { nome: true } },
+                    recorrencia: { select: recurrenceSelect },
                     participacao: {
                         select: { usuario: { select: { nome: true, apelido: true } } },
                     },
@@ -998,6 +754,7 @@ export class ExpensesRepository {
                 include: {
                     subgrupo: { select: { id: true, nome: true } },
                     casa: { select: { nome: true } },
+                    recorrencia: { select: recurrenceSelect },
                     participacao: {
                         select: { usuario: { select: { nome: true, apelido: true } } },
                     },
@@ -1074,6 +831,8 @@ export class ExpensesRepository {
                 quitada_em: true,
                 casa_id: true,
                 criado_por_usuario_id: true,
+                data_ocorrencia_original: true,
+                recorrencia: { select: recurrenceSelect },
                 casa: {
                     select: {
                         nome: true,
@@ -1138,9 +897,11 @@ export class ExpensesRepository {
                 descricao: true,
                 valor_total: true,
                 data_vencimento: true,
+                data_ocorrencia_original: true,
                 status: true,
                 estrategia_rateio: true,
                 quitada_em: true,
+                recorrencia: { select: recurrenceSelect },
                 lembrete: {
                     where: { usuario_id: userId },
                     orderBy: { lembrar_em: "asc" },
@@ -1205,6 +966,17 @@ export class ExpensesRepository {
                         paidBy: null,
                         paidAt: expense.quitada_em?.toISOString() ?? null,
                         paymentStatus: expense.status === "QUITADA" ? "PAID" : "PENDING",
+                        recurrence: mapRecurrenceView(
+                            expense.recorrencia,
+                            expense.data_ocorrencia_original,
+                            expense.escopo === "INDIVIDUAL" ||
+                                expense.criado_por_usuario_id === userId ||
+                                ["LIDER", "ADMINISTRADOR"].includes(
+                                    expense.casa?.participacao.find(
+                                        (member) => member.usuario_id === userId
+                                    )?.papel ?? ""
+                                )
+                        ),
                         proofs: expense.comprovante_pagamento.map((proof) => ({
                             id: proof.id,
                             url: proof.arquivo_url,
@@ -1266,6 +1038,16 @@ export class ExpensesRepository {
                             )?.papel ?? ""
                         ),
                     scope: "HOME",
+                    recurrence: mapRecurrenceView(
+                        expense.recorrencia,
+                        expense.data_ocorrencia_original,
+                        expense.criado_por_usuario_id === userId ||
+                            ["LIDER", "ADMINISTRADOR"].includes(
+                                expense.casa?.participacao.find(
+                                    (member) => member.usuario_id === userId
+                                )?.papel ?? ""
+                            )
+                    ),
                     paidBy: null,
                     paidAt: currentParticipation?.pago_em?.toISOString() ?? null,
                     paymentStatus: currentParticipation?.pago ? "PAID" : "PENDING",

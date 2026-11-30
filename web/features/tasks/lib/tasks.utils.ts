@@ -10,6 +10,7 @@ export type TaskFormState = {
     color: string;
     dueAt: string;
     repeats: boolean;
+    recurrenceEndAt: string;
     periodicity: TaskPeriodicity;
     hasReminder: boolean;
     reminderMinutesBefore: string;
@@ -26,6 +27,7 @@ export const initialForm: TaskFormState = {
     color: "#4f7f63",
     dueAt: "",
     repeats: false,
+    recurrenceEndAt: "",
     periodicity: "SEMANAL",
     hasReminder: true,
     reminderMinutesBefore: "30",
@@ -111,6 +113,37 @@ export function toDateTimeLocal(value: string) {
     const date = new Date(value);
     return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
+
+export function localDateForInstant(value: string) {
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return "";
+    return localDateKey(date);
+}
+
+export function recurrenceEndAtToIso(value: string) {
+    if (!value) return null;
+    const [year, month, day] = value.split("-").map(Number);
+    const date = new Date(year, month - 1, day, 23, 59, 59, 999);
+    if (
+        !Number.isFinite(date.getTime()) ||
+        date.getFullYear() !== year ||
+        date.getMonth() !== month - 1 ||
+        date.getDate() !== day
+    )
+        return null;
+    return date.toISOString();
+}
+
+export function recurrenceEndDateError(dueAt: string, recurrenceEndAt: string) {
+    if (!dueAt || !recurrenceEndAt) return "";
+    const endAt = recurrenceEndAtToIso(recurrenceEndAt);
+    const dueDate = new Date(dueAt);
+    if (!endAt || !Number.isFinite(dueDate.getTime())) return "Informe uma data final válida.";
+    if (new Date(endAt).getTime() < dueDate.getTime()) {
+        return "A data final deve ser igual ou posterior ao primeiro vencimento.";
+    }
+    return "";
+}
 export function taskToForm(task: Task): TaskFormState {
     return {
         title: task.title,
@@ -122,6 +155,7 @@ export function taskToForm(task: Task): TaskFormState {
         color: task.color ?? "#4f7f63",
         dueAt: toDateTimeLocal(task.dueAt),
         repeats: task.repeats,
+        recurrenceEndAt: task.recurrenceEndAt ? localDateForInstant(task.recurrenceEndAt) : "",
         periodicity: task.periodicity,
         hasReminder: task.reminderAt !== null,
         reminderMinutesBefore: task.reminderAt
@@ -149,6 +183,10 @@ export function toTaskInput(form: TaskFormState): TaskInput {
         color: form.color,
         dueAt: new Date(form.dueAt).toISOString(),
         repeats: form.repeats,
+        recurrenceEndAt:
+            form.repeats && form.recurrenceEndAt
+                ? recurrenceEndAtToIso(form.recurrenceEndAt)
+                : null,
         ...(form.repeats ? { periodicity: form.periodicity } : {}),
         reminderMinutesBefore: form.hasReminder ? Number(form.reminderMinutesBefore || 0) : null,
     };
@@ -196,6 +234,7 @@ export function toPersonalTask(input: TaskInput, existing?: Task): Task {
         dueAt: input.dueAt,
         periodicity: input.periodicity ?? existing?.periodicity ?? "SEMANAL",
         repeats: input.repeats ?? false,
+        recurrenceEndAt: input.repeats ? (input.recurrenceEndAt ?? null) : null,
         reminderAt,
         status: existing?.status ?? "PENDENTE",
         completedAt: existing?.completedAt ?? null,

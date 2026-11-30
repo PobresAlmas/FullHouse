@@ -18,6 +18,7 @@ export type TaskCompletionPlan = {
 export function planTaskCompletion(input: {
     completedAt: Date;
     dueAt: Date;
+    recurrenceEndAt?: Date | null;
     repeats: boolean;
     periodicity: TaskPeriodicity;
     assignmentType: TaskAssignmentType;
@@ -34,6 +35,9 @@ export function planTaskCompletion(input: {
     }
 
     const nextDueAt = getNextOccurrenceDate(input.dueAt, input.periodicity);
+    if (input.recurrenceEndAt && nextDueAt.getTime() > input.recurrenceEndAt.getTime()) {
+        return { completedAt: input.completedAt, nextOccurrence: null };
+    }
     const rotation = input.assignmentType === "RODIZIO" ? input.rotation : [];
     const nextOrder = rotation.length
         ? ((input.currentRotationOrder ?? 0) + 1) % rotation.length

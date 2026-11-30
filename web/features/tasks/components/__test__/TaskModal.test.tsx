@@ -42,6 +42,7 @@ describe("TaskModal", () => {
             ...initialForm,
             assignmentType: "RODIZIO" as const,
             dueAt: "2026-12-10T18:00",
+            repeats: true,
         };
         const { rerender } = render(
             <TaskModal
@@ -74,6 +75,7 @@ describe("TaskModal", () => {
         );
         expect(onChange).toHaveBeenCalledWith("repeats", true);
         expect(onChange).toHaveBeenCalledWith("periodicity", "SEMANAL");
+        expect(screen.getByLabelText("Repetir até (opcional)")).toHaveAttribute("type", "date");
         await user.click(
             screen.getByRole("switch", { name: "Notificar os responsáveis antes do prazo" })
         );

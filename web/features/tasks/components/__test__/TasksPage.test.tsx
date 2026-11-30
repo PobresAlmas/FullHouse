@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -20,6 +20,7 @@ import {
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { createResidenceFixture } from "@/test/fixtures/residence";
 import type { Task, TaskExchangeRequest } from "../../api/tasks.api";
+import { selectSystemOption } from "@/test/utils/render";
 import TasksPage from "../TasksPage";
 
 vi.mock("../../api/tasks.api", () => ({
@@ -80,6 +81,7 @@ const task: Task = {
     dueAt: "2027-01-02T19:00:00.000Z",
     periodicity: "SEMANAL",
     repeats: false,
+    recurrenceEndAt: null,
     reminderAt: null,
     status: "PENDENTE",
     completedAt: null,
@@ -296,6 +298,34 @@ describe("TasksPage", () => {
         expect(submitted).not.toHaveProperty("assignmentType");
         expect(await screen.findByRole("status")).toHaveTextContent("Tarefa pessoal criada.");
         expect(screen.getByRole("heading", { name: "Ler um capítulo" })).toBeInTheDocument();
+    }, 15_000);
+
+    it("sends the end of the selected local date for a recurring task", async () => {
+        const user = userEvent.setup();
+        render(<TasksPage />);
+
+        await screen.findByText("Nenhuma tarefa pessoal ainda.");
+        await user.click(screen.getByRole("button", { name: "Nova tarefa" }));
+        const dialog = within(screen.getByRole("dialog", { name: "Nova tarefa" }));
+        await user.type(dialog.getByLabelText("Título *"), "Regar plantas");
+        await selectSystemOption(
+            user,
+            dialog.getByRole("combobox", { name: "Repetição" }),
+            "Diariamente"
+        );
+        const endDate = dialog.getByLabelText("Repetir até (opcional)");
+        fireEvent.change(endDate, { target: { value: "2099-12-31" } });
+        await user.click(dialog.getByRole("button", { name: "Salvar tarefa" }));
+
+        await waitFor(() =>
+            expect(createPersonalTask).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    repeats: true,
+                    periodicity: "DIARIA",
+                    recurrenceEndAt: new Date(2099, 11, 31, 23, 59, 59, 999).toISOString(),
+                })
+            )
+        );
     }, 15_000);
 
     it("filters tasks by search and completes the selected personal task", async () => {

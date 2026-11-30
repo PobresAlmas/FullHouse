@@ -66,6 +66,57 @@ describe("task recurrence", () => {
         });
     });
 
+    it("includes the occurrence on the recurrence limit instant", () => {
+        const nextDueAt = new Date("2099-10-27T18:00:00.000Z");
+        const plan = planTaskCompletion({
+            completedAt: new Date("2099-10-20T19:00:00.000Z"),
+            dueAt: new Date("2099-10-20T18:00:00.000Z"),
+            repeats: true,
+            recurrenceEndAt: nextDueAt,
+            periodicity: TaskPeriodicity.SEMANAL,
+            assignmentType: "FIXA",
+            rotation: [],
+            currentRotationOrder: null,
+            currentAssigneeId: "member-1",
+            currentAssigneeUserId: "user-1",
+            reminderAt: undefined,
+            title: "Limpar cozinha",
+            currentUserId: "completing-user",
+        });
+
+        expect(plan.nextOccurrence?.dueAt).toEqual(nextDueAt);
+    });
+
+    it.each([
+        TaskPeriodicity.DIARIA,
+        TaskPeriodicity.SEMANAL,
+        TaskPeriodicity.QUINZENAL,
+        TaskPeriodicity.MENSAL,
+    ])("stops a %s series when its next occurrence exceeds the end instant", (periodicity) => {
+        const dueAt = new Date("2099-01-31T18:00:00.000Z");
+        const nextDueAt = getNextOccurrenceDate(dueAt, periodicity);
+        const plan = planTaskCompletion({
+            completedAt: new Date("2099-01-31T19:00:00.000Z"),
+            dueAt,
+            repeats: true,
+            recurrenceEndAt: new Date(nextDueAt.getTime() - 1),
+            periodicity,
+            assignmentType: "RODIZIO",
+            rotation: [
+                { memberId: "member-1", userId: "user-1" },
+                { memberId: "member-2", userId: "user-2" },
+            ],
+            currentRotationOrder: 0,
+            currentAssigneeId: "member-1",
+            currentAssigneeUserId: "user-1",
+            reminderAt: new Date("2099-01-31T17:30:00.000Z"),
+            title: "Limpar cozinha",
+            currentUserId: "completing-user",
+        });
+
+        expect(plan.nextOccurrence).toBeNull();
+    });
+
     it("does not schedule a next instance for non-recurring tasks", () => {
         const plan = planTaskCompletion({
             completedAt: new Date("2099-10-20T19:00:00.000Z"),

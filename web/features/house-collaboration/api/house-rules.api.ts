@@ -30,3 +30,7 @@ export async function updateHouseRule(
     const response = await api.patch<HouseRule>(`/residences/${residenceId}/rules/${ruleId}`, data);
     return response.data;
 }
+
+export async function deleteHouseRule(residenceId: string, ruleId: string) {
+    await api.delete(`/residences/${residenceId}/rules/${ruleId}`);
+}

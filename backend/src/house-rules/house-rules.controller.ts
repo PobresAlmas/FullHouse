@@ -1,6 +1,7 @@
 import {
     Body,
     Controller,
+    Delete,
     Get,
     Param,
     ParseUUIDPipe,
@@ -43,5 +44,14 @@ export class HouseRulesController {
         @CurrentUser() user: { id: string }
     ) {
         return this.rules.update(residenceId, ruleId, body, user.id);
+    }
+
+    @Delete(":ruleId")
+    remove(
+        @Param("residenceId", new ParseUUIDPipe({ version: "4" })) residenceId: string,
+        @Param("ruleId", new ParseUUIDPipe({ version: "4" })) ruleId: string,
+        @CurrentUser() user: { id: string }
+    ) {
+        return this.rules.remove(residenceId, ruleId, user.id);
     }
 }

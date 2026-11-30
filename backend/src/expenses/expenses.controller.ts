@@ -28,6 +28,7 @@ import { CreateExpenseSubgroupDto } from "./dto/create-expense-subgroup.dto.js";
 import { SetPersonalPaymentStatusDto } from "./dto/set-personal-payment-status.dto.js";
 import { UpsertExpenseReminderDto } from "./dto/upsert-expense-reminder.dto.js";
 import { ExpenseInsightsQueryDto } from "./dto/expense-insights-query.dto.js";
+import { UpdateExpenseRecurrenceDto } from "./dto/update-expense-recurrence.dto.js";
 import { ExpensesService } from "./expenses.service.js";
 
 @Controller("expenses")
@@ -115,6 +116,24 @@ export class ExpensesController {
         @CurrentUser() user: { id: string }
     ) {
         return this.expensesService.update(id, data, user.id);
+    }
+
+    @Patch("recurrences/:id")
+    @UsePipes(new ValidationPipe({ whitelist: true, transform: true }))
+    updateRecurrence(
+        @Param("id", new ParseUUIDPipe({ version: "4" })) id: string,
+        @Body() data: UpdateExpenseRecurrenceDto,
+        @CurrentUser() user: { id: string }
+    ) {
+        return this.expensesService.updateExpenseRecurrence(id, data, user.id);
+    }
+
+    @Delete("recurrences/:id")
+    endRecurrence(
+        @Param("id", new ParseUUIDPipe({ version: "4" })) id: string,
+        @CurrentUser() user: { id: string }
+    ) {
+        return this.expensesService.endExpenseRecurrence(id, user.id);
     }
 
     @Patch(":id/personal-payment")

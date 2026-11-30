@@ -14,6 +14,25 @@ export function amountToCents(amount: string) {
     return Math.round(Number(normalized) * 100);
 }
 
+export function centsToAmount(cents: number) {
+    return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+}
+
+export function equalAllocations(amount: string, members: { id: string; name: string }[]) {
+    if (members.length === 0) return [];
+    const total = amountToCents(amount);
+    const base = Math.floor(total / members.length);
+    const remainder = total % members.length;
+    return members.map((member, index) => ({
+        participationId: member.id,
+        amount: centsToAmount(base + (index < remainder ? 1 : 0)),
+    }));
+}
+
+export function recurrenceFrequencyLabel(frequency: "WEEKLY" | "MONTHLY" | "YEARLY") {
+    return frequency === "WEEKLY" ? "Semanal" : frequency === "YEARLY" ? "Anual" : "Mensal";
+}
+
 export function isValidDate(value: string) {
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
     if (!match) return false;

@@ -3,16 +3,30 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, master]
 
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: fullhouse
+          POSTGRES_PASSWORD: fullhouse_dev_only
+          POSTGRES_DB: fullhouse
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fullhouse -d fullhouse"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     defaults:
       run:
         working-directory: backend
     env:
       DATABASE_URL: postgresql://fullhouse:fullhouse_dev_only@localhost:5432/fullhouse?schema=public
+      TEST_DATABASE_URL: postgresql://fullhouse:fullhouse_dev_only@localhost:5432/fullhouse?schema=public
       JWT_SECRET: ci-only-secret
       JWT_EXPIRES_IN: 1d
       MINIO_ENDPOINT: http://localhost:9000
@@ -33,8 +47,10 @@ jobs:
           cache-dependency-path: backend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:generate
+      - run: pnpm exec prisma migrate deploy --config ./prisma7.config.ts
       - run: pnpm lint
       - run: pnpm test
+      - run: pnpm test:integration
       - run: pnpm build
 
   web:

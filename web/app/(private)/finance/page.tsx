@@ -1,39 +1,20 @@
 "use client";
 import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
-import { SystemSelect } from "@/components/ui/system-select";
-import { SystemSwitch } from "@/components/ui/system-switch";
-
 import Link from "next/link";
+import { jsPDF } from "jspdf";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
-import {
-    ArrowLeft,
-    ArrowRight,
-    BarChart3,
-    Bell,
-    CalendarDays,
-    Check,
-    ChevronRight,
-    House,
-    Paperclip,
-    Pencil,
-    Plus,
-    Trash2,
-    Wallet,
-    X,
-} from "lucide-react";
+import type { FormEvent } from "react";
+import { BarChart3, Check, Download, House, Plus, Wallet } from "lucide-react";
 import {
     createExpenseSubgroup,
     createExpense,
     deleteExpense,
-    deleteExpenseReminder,
     getAllExpenseSubgroups,
     getExpenseSubgroups,
     getExpenseHomes,
     getExpenseHomeMembers,
     getExpenses,
     setExpensePaymentStatus,
-    saveExpenseReminder,
     updateExpenseSubgroup,
     uploadExpenseProof,
     updateExpense,
@@ -56,12 +37,28 @@ import type {
 import type { Residence } from "@/features/residences/api/residences.api";
 import { AuthContext } from "@/providers/AuthProvider";
 import { expenseMonthRange } from "@/features/expenses/lib/finance-format";
+import { ExpenseRecurrenceModal } from "@/features/expenses/components/ExpenseRecurrenceModal";
+import { ExpenseModal } from "@/features/expenses/components/ExpenseFormModal";
+import { ExpenseSummaryDialog } from "@/features/expenses/components/ExpenseSummaryDialog";
+import { ExpenseReminderModal } from "@/features/expenses/components/ExpenseReminderModal";
+import { SubgroupModal } from "@/features/expenses/components/SubgroupModal";
+import { SubgroupListModal } from "@/features/expenses/components/SubgroupListModal";
+import { SummaryCard } from "@/features/expenses/components/FinanceSummaryCard";
+import { CalendarWidget } from "@/features/expenses/components/FinanceCalendarWidget";
+import { ExpenseRow } from "@/features/expenses/components/FinanceExpenseRow";
+import { DeleteExpenseDialog } from "@/features/expenses/components/FinanceDeleteExpenseDialog";
 
 type FormState = CreateExpenseInput;
 type ExpenseSummaryModal = "PENDING" | "PAID_THIS_MONTH" | "LAST_3_MONTHS";
 type SubgroupExpenseDraft = Pick<
     CreateExpenseInput,
-    "description" | "amount" | "date" | "paymentDate" | "paymentStatus" | "allocations"
+    | "description"
+    | "amount"
+    | "date"
+    | "paymentDate"
+    | "paymentStatus"
+    | "allocations"
+    | "recurrence"
 >;
 type ModalState = { mode: "create" } | { mode: "edit"; expense: Expense } | null;
 type ReminderDialogState = { expenseId: string | null; mode: "create" | "view" | "edit" } | null;
@@ -73,35 +70,14 @@ const initialForm: FormState = {
     paymentDate: "",
     subgroupId: "",
     paymentStatus: "PENDING",
+    recurrence: null,
 };
 
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
-const shortDate = new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-});
-
 function amountToCents(amount: string) {
     const normalized = amount.replace(",", ".");
     if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(normalized)) return 0;
     return Math.round(Number(normalized) * 100);
-}
-
-function centsToAmount(cents: number) {
-    return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
-}
-
-function equalAllocations(amount: string, members: { id: string; name: string }[]) {
-    if (members.length === 0) return [];
-    const total = amountToCents(amount);
-    const base = Math.floor(total / members.length);
-    const remainder = total % members.length;
-    return members.map((member, index) => ({
-        participationId: member.id,
-        amount: centsToAmount(base + (index < remainder ? 1 : 0)),
-    }));
 }
 
 function isValidDate(value: string) {
@@ -118,11 +94,6 @@ function isValidDate(value: string) {
 
 function formatCurrency(amount: string | number) {
     return currency.format(Number(amount));
-}
-
-function formatDate(date: string | null) {
-    if (!date) return "—";
-    return shortDate.format(new Date(`${date.slice(0, 10)}T00:00:00.000Z`));
 }
 
 function getErrorMessage(error: unknown) {
@@ -163,7 +134,9 @@ export default function FinancePage() {
     const [paymentUpdatingIds, setPaymentUpdatingIds] = useState<string[]>([]);
     const [proofUploadingIds, setProofUploadingIds] = useState<string[]>([]);
     const [loading, setLoading] = useState(true);
+    const [reportLoading, setReportLoading] = useState(false);
     const [modal, setModal] = useState<ModalState>(null);
+    const [recurrenceExpense, setRecurrenceExpense] = useState<Expense | null>(null);
     const [subgroupModalOpen, setSubgroupModalOpen] = useState(false);
     const [subgroupName, setSubgroupName] = useState("");
     const [subgroupExpenseDrafts, setSubgroupExpenseDrafts] = useState<SubgroupExpenseDraft[]>([]);
@@ -314,6 +287,366 @@ export default function FinancePage() {
             monthlyAverage: Math.round(total / 3),
         };
     }, [expenses]);
+
+    async function downloadHouseReport() {
+        const home = homes[0];
+        if (!home || reportLoading) return;
+        setReportLoading(true);
+        try {
+            const members = await getExpenseHomeMembers(home.id);
+            const expenseCents = (expense: Expense) =>
+                amountToCents(expense.totalAmount ?? expense.amount);
+            const today = new Date();
+            const previousMonthStart = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+            const previousMonthPrefix = localIsoDate(previousMonthStart).slice(0, 7);
+            const monthFormatter = new Intl.DateTimeFormat("pt-BR", {
+                month: "long",
+                year: "numeric",
+            });
+            const monthLabels = [2, 1, 0].map((offset) => {
+                const date = new Date(today.getFullYear(), today.getMonth() - offset, 1);
+                return { key: localIsoDate(date).slice(0, 7), label: monthFormatter.format(date) };
+            });
+            const paidLastMonth = new Map<string, number>();
+            expenses.forEach((expense) => {
+                if (
+                    expense.paymentStatus !== "PAID" ||
+                    !expense.paidAt?.startsWith(previousMonthPrefix) ||
+                    !expense.paidBy
+                )
+                    return;
+                paidLastMonth.set(
+                    expense.paidBy,
+                    (paidLastMonth.get(expense.paidBy) ?? 0) + expenseCents(expense)
+                );
+            });
+            const paidRank = [...paidLastMonth.entries()].sort((a, b) => b[1] - a[1]);
+            const balances = new Map<string, number>();
+            const addBalance = (debtor: string, creditor: string, cents: number) => {
+                if (!cents || debtor === creditor) return;
+                const key = `${debtor}\u0000${creditor}`;
+                balances.set(key, (balances.get(key) ?? 0) + cents);
+            };
+            for (const expense of expenses) {
+                if (expense.paymentStatus !== "PAID" || !expense.paidBy) continue;
+                let shares = expense.allocations?.map((allocation) => ({
+                    name: allocation.memberName,
+                    cents: amountToCents(allocation.amount),
+                }));
+                if (!shares?.length && expense.allocationStrategy !== "PERSONALIZADO") {
+                    const subgroup = subgroups.find((item) => item.id === expense.subgroup?.id);
+                    const participants = subgroup?.memberDetails?.length
+                        ? subgroup.memberDetails
+                        : subgroup?.members.length
+                          ? subgroup.members.map((name) => ({
+                                id: members.find((member) => member.name === name)?.id ?? name,
+                                name,
+                            }))
+                          : members;
+                    const totalCents = expenseCents(expense);
+                    const base = participants.length
+                        ? Math.floor(totalCents / participants.length)
+                        : 0;
+                    let remainder = participants.length ? totalCents % participants.length : 0;
+                    shares = participants.map((member) => ({
+                        name: member.name,
+                        cents: base + (remainder-- > 0 ? 1 : 0),
+                    }));
+                }
+                shares?.forEach((share) => addBalance(share.name, expense.paidBy!, share.cents));
+            }
+            const processedPairs = new Set<string>();
+            const debtRows = [...balances.entries()]
+                .flatMap(([key, cents]) => {
+                    const [debtor, creditor] = key.split("\u0000");
+                    const pairKey = [debtor, creditor]
+                        .sort((a, b) => a.localeCompare(b))
+                        .join("\u0000");
+                    if (processedPairs.has(pairKey)) return [];
+                    processedPairs.add(pairKey);
+                    const reverse = balances.get(`${creditor}\u0000${debtor}`) ?? 0;
+                    if (cents === reverse) return [];
+                    return cents > reverse
+                        ? [{ debtor, creditor, cents: cents - reverse }]
+                        : [{ debtor: creditor, creditor: debtor, cents: reverse - cents }];
+                })
+                .sort((a, b) => b.cents - a.cents);
+            const history = monthLabels.map(({ key, label }) => {
+                const inMonth = expenses.filter(
+                    (expense) =>
+                        expense.date?.startsWith(key) && expense.paymentStatus !== "CANCELLED"
+                );
+                return {
+                    label,
+                    paid: inMonth
+                        .filter((expense) => expense.paymentStatus === "PAID")
+                        .reduce((sum, expense) => sum + expenseCents(expense), 0),
+                    pending: inMonth
+                        .filter((expense) => expense.paymentStatus === "PENDING")
+                        .reduce((sum, expense) => sum + expenseCents(expense), 0),
+                };
+            });
+
+            const pdf = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
+            const pageWidth = pdf.internal.pageSize.getWidth();
+            const pageHeight = pdf.internal.pageSize.getHeight();
+            const left = 44;
+            const right = pageWidth - 44;
+            const green = [78, 129, 47] as const;
+            const purple = [110, 75, 145] as const;
+            const gray = [112, 106, 116] as const;
+            const money = (cents: number) => currency.format(cents / 100);
+            const addHeader = (page: number) => {
+                pdf.setFillColor(78, 129, 47);
+                pdf.roundedRect(left, 34, 28, 28, 6, 6, "F");
+                pdf.setTextColor(255, 255, 255);
+                pdf.setFont("helvetica", "bold");
+                pdf.setFontSize(15);
+                pdf.text("F", left + 9, 53);
+                pdf.setTextColor(41, 37, 45);
+                pdf.setFontSize(15);
+                pdf.text("FullHouse", left + 36, 53);
+                pdf.setFont("helvetica", "normal");
+                pdf.setFontSize(9);
+                pdf.setTextColor(...gray);
+                pdf.text(home.name, right, 52, { align: "right" });
+                pdf.setDrawColor(222, 214, 226);
+                pdf.line(left, 72, right, 72);
+                pdf.setFontSize(8);
+                pdf.text(`Relatório financeiro · ${page}`, right, pageHeight - 22, {
+                    align: "right",
+                });
+            };
+            const sectionTitle = (title: string, x: number, y: number) => {
+                pdf.setFont("helvetica", "bold");
+                pdf.setFontSize(13);
+                pdf.setTextColor(41, 37, 45);
+                pdf.text(title, x, y);
+            };
+
+            addHeader(1);
+            pdf.setFont("helvetica", "bold");
+            pdf.setFontSize(22);
+            pdf.setTextColor(41, 37, 45);
+            pdf.text("Resumo financeiro da casa", left, 108);
+            pdf.setFont("helvetica", "normal");
+            pdf.setFontSize(10);
+            pdf.setTextColor(...gray);
+            pdf.text(`Pagamentos de ${monthFormatter.format(previousMonthStart)}`, left, 127);
+
+            const kpis = [
+                {
+                    label: "Pago no mês passado",
+                    value: money(paidRank.reduce((sum, row) => sum + row[1], 0)),
+                },
+                {
+                    label: "Pendente na casa",
+                    value: money(
+                        expenses
+                            .filter((expense) => expense.paymentStatus === "PENDING")
+                            .reduce((sum, expense) => sum + expenseCents(expense), 0)
+                    ),
+                },
+                {
+                    label: "Média mensal · 3 meses",
+                    value: money(
+                        Math.round(
+                            history.reduce((sum, month) => sum + month.paid + month.pending, 0) / 3
+                        )
+                    ),
+                },
+            ];
+            const cardGap = 10;
+            const cardWidth = (right - left - cardGap * 2) / 3;
+            kpis.forEach((item, index) => {
+                const x = left + index * (cardWidth + cardGap);
+                pdf.setFillColor(248, 246, 249);
+                pdf.setDrawColor(222, 214, 226);
+                pdf.roundedRect(x, 145, cardWidth, 58, 8, 8, "FD");
+                pdf.setFont("helvetica", "normal");
+                pdf.setFontSize(8);
+                pdf.setTextColor(...gray);
+                pdf.text(item.label, x + 10, 162);
+                pdf.setFont("helvetica", "bold");
+                pdf.setFontSize(13);
+                pdf.setTextColor(...green);
+                pdf.text(item.value, x + 10, 188);
+            });
+
+            sectionTitle(
+                `Quem pagou mais · ${monthFormatter.format(previousMonthStart)}`,
+                left,
+                234
+            );
+            const rankRows = paidRank.length ? paidRank.slice(0, 8) : [];
+            pdf.setFont("helvetica", "normal");
+            pdf.setFontSize(9);
+            pdf.setTextColor(41, 37, 45);
+            if (!rankRows.length) {
+                pdf.setTextColor(...gray);
+                pdf.text("Nenhum pagamento registrado no mês passado.", left, 255);
+            } else {
+                rankRows.forEach(([name, cents], index) => {
+                    const y = 256 + index * 22;
+                    pdf.setTextColor(...gray);
+                    pdf.text(`${index + 1}.`, left, y);
+                    pdf.setTextColor(41, 37, 45);
+                    pdf.text(name, left + 22, y);
+                    pdf.setFont("helvetica", "bold");
+                    pdf.text(money(cents), right, y, { align: "right" });
+                    pdf.setFont("helvetica", "normal");
+                    pdf.setDrawColor(238, 233, 240);
+                    pdf.line(left + 22, y + 7, right, y + 7);
+                });
+            }
+
+            const debtY = 256 + Math.max(rankRows.length, 1) * 22 + 15;
+            sectionTitle("Saldos entre moradores", left, debtY);
+            pdf.setFont("helvetica", "normal");
+            pdf.setFontSize(8);
+            pdf.setTextColor(...gray);
+            pdf.text(
+                "Rateios de despesas quitadas, comparados com quem adiantou o pagamento.",
+                left,
+                debtY + 15
+            );
+            const visibleDebts = debtRows.slice(0, 14);
+            if (!visibleDebts.length) {
+                pdf.text(
+                    "Não há valores a acertar entre moradores com os dados disponíveis.",
+                    left,
+                    debtY + 34
+                );
+            } else {
+                visibleDebts.forEach((debt, index) => {
+                    const y = debtY + 36 + index * 19;
+                    pdf.setTextColor(41, 37, 45);
+                    pdf.text(`${debt.debtor} deve a ${debt.creditor}`, left, y);
+                    pdf.setFont("helvetica", "bold");
+                    pdf.text(money(debt.cents), right, y, { align: "right" });
+                    pdf.setFont("helvetica", "normal");
+                });
+                if (debtRows.length > visibleDebts.length) {
+                    pdf.setFontSize(7.5);
+                    pdf.setTextColor(...gray);
+                    pdf.text(
+                        `Mais ${debtRows.length - visibleDebts.length} saldo(s) não exibido(s).`,
+                        left,
+                        debtY + 36 + visibleDebts.length * 19
+                    );
+                }
+            }
+            pdf.setFontSize(7.5);
+            pdf.setTextColor(...gray);
+            pdf.text(
+                "Saldos usam rateios cadastrados (ou divisão igualitária quando aplicável). Despesas pendentes sem pagador definido não representam dívida entre moradores.",
+                left,
+                pageHeight - 42,
+                { maxWidth: right - left }
+            );
+
+            pdf.addPage();
+            addHeader(2);
+            pdf.setFont("helvetica", "bold");
+            pdf.setFontSize(20);
+            pdf.setTextColor(41, 37, 45);
+            pdf.text("Histórico financeiro", left, 110);
+            pdf.setFont("helvetica", "normal");
+            pdf.setFontSize(10);
+            pdf.setTextColor(...gray);
+            pdf.text("Últimos 3 meses · valores agrupados pelo mês de vencimento", left, 130);
+
+            sectionTitle("Pagamentos e pendências", left, 174);
+            const chartX = left + 35;
+            const chartY = 375;
+            const chartW = right - left - 55;
+            const chartH = 170;
+            const maxValue = Math.max(
+                1,
+                ...history.flatMap((month) => [month.paid, month.pending])
+            );
+            pdf.setDrawColor(210, 204, 214);
+            pdf.line(chartX, chartY - chartH, chartX, chartY);
+            pdf.line(chartX, chartY, chartX + chartW, chartY);
+            const barGroup = chartW / history.length;
+            const barWidth = 24;
+            history.forEach((month, index) => {
+                const center = chartX + barGroup * (index + 0.5);
+                const paidH = (month.paid / maxValue) * chartH;
+                const pendingH = (month.pending / maxValue) * chartH;
+                pdf.setFillColor(...green);
+                pdf.roundedRect(
+                    center - barWidth - 2,
+                    chartY - paidH,
+                    barWidth,
+                    Math.max(paidH, 1),
+                    3,
+                    3,
+                    "F"
+                );
+                pdf.setFillColor(207, 197, 216);
+                pdf.roundedRect(
+                    center + 2,
+                    chartY - pendingH,
+                    barWidth,
+                    Math.max(pendingH, 1),
+                    3,
+                    3,
+                    "F"
+                );
+                pdf.setFontSize(8);
+                pdf.setTextColor(...gray);
+                pdf.text(month.label, center, chartY + 17, { align: "center" });
+                pdf.setFontSize(7);
+                pdf.text(money(month.paid), center - 12, chartY - paidH - 6, { align: "right" });
+                pdf.text(money(month.pending), center + 12, chartY - pendingH - 6);
+            });
+            pdf.setFillColor(...green);
+            pdf.roundedRect(left, 407, 9, 9, 2, 2, "F");
+            pdf.setFontSize(8);
+            pdf.setTextColor(41, 37, 45);
+            pdf.text("Pago", left + 14, 415);
+            pdf.setFillColor(207, 197, 216);
+            pdf.roundedRect(left + 58, 407, 9, 9, 2, 2, "F");
+            pdf.text("Em aberto", left + 72, 415);
+
+            sectionTitle("Evolução do total mensal", left, 465);
+            const lineX = left + 30;
+            const lineY = 672;
+            const lineW = right - left - 60;
+            const lineH = 150;
+            const totalsByMonth = history.map((month) => month.paid + month.pending);
+            const lineMax = Math.max(1, ...totalsByMonth);
+            const points = totalsByMonth.map((value, index) => ({
+                x: lineX + (lineW * index) / Math.max(1, totalsByMonth.length - 1),
+                y: lineY - (value / lineMax) * lineH,
+            }));
+            pdf.setDrawColor(210, 204, 214);
+            pdf.line(lineX, lineY - lineH, lineX, lineY);
+            pdf.line(lineX, lineY, lineX + lineW, lineY);
+            pdf.setDrawColor(...purple);
+            pdf.setLineWidth(2.5);
+            points.forEach((point, index) => {
+                if (index > 0) pdf.line(points[index - 1].x, points[index - 1].y, point.x, point.y);
+                pdf.setFillColor(...purple);
+                pdf.circle(point.x, point.y, 4, "F");
+                pdf.setFont("helvetica", "bold");
+                pdf.setFontSize(8);
+                pdf.setTextColor(...purple);
+                pdf.text(money(totalsByMonth[index]), point.x, point.y - 10, { align: "center" });
+                pdf.setFont("helvetica", "normal");
+                pdf.setTextColor(...gray);
+                pdf.text(history[index].label, point.x, lineY + 17, { align: "center" });
+            });
+            pdf.save(
+                `fullhouse-relatorio-${home.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${localIsoDate(today)}.pdf`
+            );
+        } catch (reportError) {
+            setError(getErrorMessage(reportError));
+        } finally {
+            setReportLoading(false);
+        }
+    }
 
     const houseName = homes[0]?.name ?? null;
     const canEditHomeContent = (homeId?: string) => {
@@ -551,6 +884,7 @@ export default function FinancePage() {
             homeId: expense.homeId ?? homes[0]?.id,
             subgroupId: expense.subgroup?.id ?? "",
             paymentStatus: expense.paymentStatus === "PAID" ? "PAID" : "PENDING",
+            recurrence: null,
             scope,
             allocations:
                 expense.allocationStrategy === "PERSONALIZADO"
@@ -595,6 +929,13 @@ export default function FinancePage() {
             setFormError("Informe uma data válida.");
             return;
         }
+        if (
+            form.recurrence?.endDate &&
+            (!isValidDate(form.recurrence.endDate) || form.recurrence.endDate < form.date)
+        ) {
+            setFormError("A data final deve ser igual ou posterior ao primeiro vencimento.");
+            return;
+        }
 
         setSaving(true);
         try {
@@ -606,6 +947,16 @@ export default function FinancePage() {
                 subgroupId: form.subgroupId || null,
                 paymentDate: form.paymentStatus === "PAID" ? form.paymentDate || null : null,
                 scope,
+                ...(modal?.mode === "edit"
+                    ? {}
+                    : {
+                          recurrence: form.recurrence
+                              ? {
+                                    frequency: form.recurrence.frequency,
+                                    endDate: form.recurrence.endDate || null,
+                                }
+                              : null,
+                      }),
             };
             const editing = modal?.mode === "edit";
             const saved = editing
@@ -818,6 +1169,21 @@ export default function FinancePage() {
                                     />
                                 </div>
                             )}
+                            {scope === "HOME" && !loading && homes.length > 0 && (
+                                <div className="mt-5 flex justify-end border-t border-[#ded6e2] pt-4">
+                                    <button
+                                        type="button"
+                                        onClick={() => void downloadHouseReport()}
+                                        disabled={reportLoading}
+                                        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[#4e812f] bg-[#4e812f] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#416d28] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4e812f] focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-65"
+                                    >
+                                        <Download size={16} aria-hidden="true" />
+                                        {reportLoading
+                                            ? "Preparando relatório…"
+                                            : "Baixar relatório da casa"}
+                                    </button>
+                                </div>
+                            )}
                         </section>
 
                         {!loading && <CalendarWidget expenses={expenses} />}
@@ -940,6 +1306,7 @@ export default function FinancePage() {
                                                     }
                                                     onEdit={openEditModal}
                                                     onDelete={setExpenseToDelete}
+                                                    onManageRecurrence={setRecurrenceExpense}
                                                     personalMode={scope === "PERSONAL"}
                                                     canEditReminder={canEditExpenseContent(expense)}
                                                     paymentUpdating={paymentUpdatingIds.includes(
@@ -1031,6 +1398,52 @@ export default function FinancePage() {
                 />
             )}
 
+            {recurrenceExpense?.recurrence && (
+                <ExpenseRecurrenceModal
+                    key={recurrenceExpense.recurrence.id}
+                    expense={recurrenceExpense}
+                    members={
+                        subgroups.find((group) => group.id === recurrenceExpense.subgroup?.id)
+                            ?.memberDetails ?? []
+                    }
+                    onClose={() => setRecurrenceExpense(null)}
+                    onSaved={(recurrence) => {
+                        setExpenses((items) =>
+                            items.map((item) =>
+                                item.recurrence?.id === recurrence.id
+                                    ? { ...item, recurrence: { ...item.recurrence, ...recurrence } }
+                                    : item
+                            )
+                        );
+                        setRecurrenceExpense((current) =>
+                            current?.recurrence?.id === recurrence.id
+                                ? {
+                                      ...current,
+                                      recurrence: { ...current.recurrence, ...recurrence },
+                                  }
+                                : current
+                        );
+                    }}
+                    onEnded={(id) => {
+                        setExpenses((items) =>
+                            items.map((item) =>
+                                item.recurrence?.id === id
+                                    ? {
+                                          ...item,
+                                          recurrence: {
+                                              ...item.recurrence,
+                                              status: "ENDED",
+                                              manuallyEnded: true,
+                                          },
+                                      }
+                                    : item
+                            )
+                        );
+                        setRecurrenceExpense(null);
+                    }}
+                />
+            )}
+
             {modal && (
                 <ExpenseModal
                     mode={modal.mode}
@@ -1049,6 +1462,12 @@ export default function FinancePage() {
                     }}
                     onChange={setForm}
                     onClose={() => setModal(null)}
+                    onManageRecurrence={() => {
+                        if (modal.mode === "edit") {
+                            setRecurrenceExpense(modal.expense);
+                            setModal(null);
+                        }
+                    }}
                     onDelete={
                         modal.mode === "edit" ? () => setExpenseToDelete(modal.expense) : undefined
                     }
@@ -1146,2263 +1565,6 @@ export default function FinancePage() {
                     onConfirm={confirmDelete}
                 />
             )}
-        </div>
-    );
-}
-
-function SubgroupListModal({
-    groups,
-    expenses,
-    loading,
-    canEditGroup,
-    onEdit,
-    onEditExpense,
-    onProofUpload,
-    proofUploadingIds,
-    onClose,
-}: {
-    groups: ExpenseSubgroup[];
-    expenses: Expense[];
-    loading: boolean;
-    canEditGroup: (group: ExpenseSubgroup) => boolean;
-    onEdit: (group: ExpenseSubgroup) => void;
-    onEditExpense: (expense: Expense) => void;
-    onProofUpload: (expense: Expense, file: File) => void;
-    proofUploadingIds: string[];
-    onClose: () => void;
-}) {
-    return (
-        <div
-            className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#17131a]/55 p-4"
-            onMouseDown={(event) => event.target === event.currentTarget && onClose()}
-        >
-            <section
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="subgroup-list-title"
-                className="my-auto w-full max-w-[620px] rounded-2xl bg-[#fffaff] px-6 py-5 shadow-2xl sm:px-8"
-            >
-                <header className="mb-4 flex items-center justify-between border-b border-[#958e98] pb-2">
-                    <div>
-                        <h2 id="subgroup-list-title" className="text-xl font-semibold">
-                            Todos os subgrupos
-                        </h2>
-                        <p className="mt-1 text-xs text-[#817b84]">
-                            Subgrupos das suas residências
-                        </p>
-                    </div>
-                    <button
-                        type="button"
-                        aria-label="Fechar"
-                        onClick={onClose}
-                        className="grid size-8 place-items-center rounded hover:bg-[#f1edf3]"
-                    >
-                        <X size={20} />
-                    </button>
-                </header>
-                {loading ? (
-                    <LoadingPlaceholder label="Carregando subgrupos…" />
-                ) : groups.length === 0 ? (
-                    <p className="py-8 text-center text-sm text-[#716b74]">
-                        Nenhum subgrupo cadastrado nas suas residências.
-                    </p>
-                ) : (
-                    <ul className="max-h-[55vh] space-y-3 overflow-y-auto">
-                        {groups.map((group) => {
-                            const canManageExpenses = canEditGroup(group);
-                            const groupExpenses = expenses.filter(
-                                (expense) => expense.subgroup?.id === group.id
-                            );
-                            const memberDetails = group.memberDetails ?? [];
-                            const totalCents = groupExpenses.reduce(
-                                (sum, expense) =>
-                                    sum + amountToCents(expense.totalAmount ?? expense.amount),
-                                0
-                            );
-                            const memberTotals = memberDetails.map((member) => {
-                                const cents = groupExpenses.reduce((sum, expense) => {
-                                    const allocation = expense.allocations?.find(
-                                        (item) => item.participationId === member.id
-                                    );
-                                    if (allocation) return sum + amountToCents(allocation.amount);
-                                    if (expense.allocationStrategy === "PERSONALIZADO") return sum;
-                                    const equalShare = equalAllocations(
-                                        expense.totalAmount ?? expense.amount,
-                                        memberDetails
-                                    ).find((item) => item.participationId === member.id);
-                                    return sum + amountToCents(equalShare?.amount ?? "0");
-                                }, 0);
-                                return { ...member, cents };
-                            });
-                            const hasCustomDivision = groupExpenses.some(
-                                (expense) => expense.allocationStrategy === "PERSONALIZADO"
-                            );
-                            return (
-                                <li
-                                    key={group.id}
-                                    className="rounded-xl border border-[#ded7e1] bg-white p-4"
-                                >
-                                    <div className="flex items-start justify-between gap-4">
-                                        <div>
-                                            <h3 className="font-semibold">{group.name}</h3>
-                                            <p className="mt-0.5 text-xs text-[#77717c]">
-                                                {group.homeName}
-                                            </p>
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                            <div
-                                                aria-label={`${group.members.length} participantes`}
-                                                className="flex -space-x-1.5"
-                                                title={group.members.join(", ")}
-                                            >
-                                                {group.members.slice(0, 4).map((member, index) => (
-                                                    <span
-                                                        key={`${group.id}-${member}`}
-                                                        className={`grid size-7 place-items-center rounded-full border-2 border-white text-[10px] font-semibold text-white ${["bg-[#4e9b31]", "bg-[#7041a1]", "bg-[#536273]", "bg-[#437eab]"][index % 4]}`}
-                                                    >
-                                                        {member.slice(0, 1).toUpperCase()}
-                                                    </span>
-                                                ))}
-                                                <span className="sr-only">
-                                                    {group.members.join(", ")}
-                                                </span>
-                                            </div>
-                                            {canManageExpenses && group.canEdit && (
-                                                <button
-                                                    type="button"
-                                                    aria-label={`Editar subgrupo ${group.name}`}
-                                                    onClick={() => onEdit(group)}
-                                                    className="grid size-8 place-items-center rounded-md text-[#5c5660] hover:bg-[#f1edf3]"
-                                                >
-                                                    <Pencil size={15} />
-                                                </button>
-                                            )}
-                                        </div>
-                                    </div>
-                                    <p className="mt-3 text-xs font-semibold">
-                                        Despesas compartilhadas
-                                    </p>
-                                    <div className="mt-1 overflow-hidden rounded-lg border border-[#eee9f0] text-xs">
-                                        <div className="grid grid-cols-[1fr_auto] bg-[#faf8fb] px-3 py-2 font-medium text-[#77717c]">
-                                            <span>Conta, vencimento e pagamento</span>
-                                            <span>Valor</span>
-                                        </div>
-                                        {groupExpenses.length ? (
-                                            groupExpenses.map((expense) => (
-                                                <SharedExpenseRow
-                                                    key={expense.id}
-                                                    expense={expense}
-                                                    canEdit={canManageExpenses && !!expense.canEdit}
-                                                    proofUploading={proofUploadingIds.includes(
-                                                        expense.id
-                                                    )}
-                                                    onEdit={() => onEditExpense(expense)}
-                                                    onProofUpload={(file) =>
-                                                        onProofUpload(expense, file)
-                                                    }
-                                                />
-                                            ))
-                                        ) : (
-                                            <p className="px-3 py-2 text-[#817b84]">
-                                                Nenhuma despesa compartilhada.
-                                            </p>
-                                        )}
-                                    </div>
-                                    <div className="mt-3 rounded-lg border border-[#ded7e1] p-3 text-xs">
-                                        <p className="mb-2 font-semibold">
-                                            Resumo e divisão financeira
-                                        </p>
-                                        <p>
-                                            Total de despesas:{" "}
-                                            <strong>{formatCurrency(totalCents / 100)}</strong>
-                                        </p>
-                                        <p className="mt-1">
-                                            Divisão:{" "}
-                                            {hasCustomDivision
-                                                ? "Personalizada por conta"
-                                                : `Igual (${group.members.length} ${group.members.length === 1 ? "pessoa" : "pessoas"})`}
-                                        </p>
-                                        <div className="mt-2 grid gap-1 border-t border-[#eee9f0] pt-2 sm:grid-cols-2">
-                                            {memberTotals.map((member) => (
-                                                <p
-                                                    key={member.id}
-                                                    className="flex justify-between gap-2"
-                                                >
-                                                    <span>{member.name}</span>
-                                                    <strong>
-                                                        {formatCurrency(member.cents / 100)}
-                                                    </strong>
-                                                </p>
-                                            ))}
-                                        </div>
-                                    </div>
-                                    <p className="mt-2 text-xs text-[#625c66]">
-                                        Integrantes:{" "}
-                                        {group.members.length
-                                            ? group.members.join(", ")
-                                            : "Sem participantes ativos"}
-                                    </p>
-                                </li>
-                            );
-                        })}
-                    </ul>
-                )}
-                <footer className="mt-5 flex justify-end">
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        className="rounded-lg bg-[#e9e6eb] px-5 py-2 text-sm"
-                    >
-                        Fechar
-                    </button>
-                </footer>
-            </section>
-        </div>
-    );
-}
-
-function SharedExpenseRow({
-    expense,
-    canEdit,
-    proofUploading,
-    onEdit,
-    onProofUpload,
-}: {
-    expense: Expense;
-    canEdit: boolean;
-    proofUploading: boolean;
-    onEdit: () => void;
-    onProofUpload: (file: File) => void;
-}) {
-    const proofInput = useRef<HTMLInputElement>(null);
-    return (
-        <div className="grid gap-2 border-t border-[#eee9f0] px-3 py-2 sm:grid-cols-[1fr_auto] sm:items-center">
-            <div className="min-w-0">
-                <p className="truncate font-medium text-[#333039]">{expense.description}</p>
-                <p className="mt-0.5 text-[10px] text-[#817b84]">
-                    Vence: {formatDate(expense.date)} · Pago:{" "}
-                    {expense.paidAt ? formatDate(expense.paidAt) : "Pendente"}
-                </p>
-                {!!expense.proofs?.length && (
-                    <div className="mt-1 flex flex-wrap gap-1">
-                        {expense.proofs.map((proof, index) => (
-                            <a
-                                key={proof.id}
-                                href={proof.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="rounded bg-[#edf6e8] px-1.5 py-0.5 text-[9px] font-medium text-[#43752d]"
-                            >
-                                Comprovante {index + 1} · {proof.type}
-                            </a>
-                        ))}
-                    </div>
-                )}
-            </div>
-            <div className="flex items-center justify-between gap-2 sm:justify-end">
-                <strong className="whitespace-nowrap">
-                    {formatCurrency(expense.totalAmount ?? expense.amount)}
-                </strong>
-                {canEdit && (
-                    <>
-                        <input
-                            ref={proofInput}
-                            type="file"
-                            accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
-                            className="sr-only"
-                            aria-label={`Selecionar comprovante para ${expense.description}`}
-                            onChange={(event) => {
-                                const file = event.target.files?.[0];
-                                if (file) onProofUpload(file);
-                                event.target.value = "";
-                            }}
-                        />
-                        <button
-                            type="button"
-                            aria-label={`Anexar comprovante a ${expense.description}`}
-                            title="Anexar comprovante"
-                            disabled={proofUploading}
-                            onClick={() => proofInput.current?.click()}
-                            className="grid size-7 place-items-center rounded text-[#817b84] hover:bg-[#f1edf3] disabled:opacity-50"
-                        >
-                            <Paperclip size={14} />
-                        </button>
-                    </>
-                )}
-                {canEdit && (
-                    <button
-                        type="button"
-                        onClick={onEdit}
-                        className="inline-flex h-7 items-center gap-1 rounded border border-[#ded7e1] px-2 text-[10px] font-medium text-[#625c66] hover:bg-[#f8f6f9]"
-                    >
-                        <Pencil size={12} /> Editar
-                    </button>
-                )}
-            </div>
-        </div>
-    );
-}
-
-function ExpenseReminderModal({
-    mode,
-    expenseId,
-    expenses,
-    canEditExpense,
-    onModeChange,
-    onClose,
-    onSaved,
-    onDeleted,
-}: {
-    mode: "create" | "view" | "edit";
-    expenseId: string | null;
-    expenses: Expense[];
-    canEditExpense: (expense: Expense) => boolean;
-    onModeChange: (mode: "view" | "edit", expenseId: string) => void;
-    onClose: () => void;
-    onSaved: (expenseId: string, reminder: ExpenseReminder | null) => void;
-    onDeleted: (expenseId: string) => void;
-}) {
-    const [selectedId, setSelectedId] = useState(
-        expenseId ??
-            expenses.find((expense) => !expense.reminder && canEditExpense(expense))?.id ??
-            ""
-    );
-    const selectedExpense = expenses.find((expense) => expense.id === selectedId) ?? null;
-    const selectedReminder = selectedExpense?.reminder ?? null;
-    const canEditSelectedExpense = selectedExpense ? canEditExpense(selectedExpense) : false;
-    const [remindAt, setRemindAt] = useState(() => {
-        const current = mode !== "create" ? selectedReminder?.remindAt : undefined;
-        if (!current) return "";
-        const date = new Date(current);
-        date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
-        return date.toISOString().slice(0, 16);
-    });
-    const [message, setMessage] = useState(
-        mode === "edit" ? (selectedReminder?.message ?? "") : ""
-    );
-    const [enabled, setEnabled] = useState(true);
-    const [saving, setSaving] = useState(false);
-    const [deleting, setDeleting] = useState(false);
-    const [confirmDelete, setConfirmDelete] = useState(false);
-    const [error, setError] = useState("");
-
-    async function submit(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-        if (!selectedExpense || !canEditSelectedExpense) {
-            setError("Selecione uma despesa para vincular o lembrete.");
-            return;
-        }
-        if (enabled && !remindAt) {
-            setError("Informe a data e o horário do lembrete.");
-            return;
-        }
-        setSaving(true);
-        setError("");
-        try {
-            const reminder = await saveExpenseReminder(selectedExpense.id, {
-                remindAt: new Date(remindAt).toISOString(),
-                message: message.trim() || undefined,
-                enabled,
-            });
-            onSaved(selectedExpense.id, reminder);
-        } catch (saveError: unknown) {
-            setError(getErrorMessage(saveError));
-        } finally {
-            setSaving(false);
-        }
-    }
-
-    async function confirmRemoveReminder() {
-        if (!selectedExpense) return;
-        setDeleting(true);
-        setError("");
-        try {
-            await deleteExpenseReminder(selectedExpense.id);
-            onDeleted(selectedExpense.id);
-        } catch (deleteError: unknown) {
-            setError(getErrorMessage(deleteError));
-        } finally {
-            setDeleting(false);
-        }
-    }
-
-    const viewOnly = mode === "view" && !!selectedReminder && !confirmDelete;
-    return (
-        <div
-            className="fixed inset-0 z-[60] grid place-items-center overflow-y-auto bg-[#17131a]/55 p-4"
-            onMouseDown={(event) => event.target === event.currentTarget && onClose()}
-        >
-            <section
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="reminder-modal-title"
-                className="my-auto w-full max-w-[540px] rounded-2xl bg-[#fffaff] px-6 py-5 shadow-2xl sm:px-8"
-            >
-                <header className="mb-5 flex items-center justify-between border-b border-[#958e98] pb-2">
-                    <h2 id="reminder-modal-title" className="text-lg font-semibold">
-                        {confirmDelete
-                            ? "Excluir lembrete?"
-                            : viewOnly
-                              ? "Visualizar lembrete"
-                              : mode === "edit"
-                                ? "Editar lembrete"
-                                : "Adicionar lembrete"}
-                    </h2>
-                    <button
-                        type="button"
-                        aria-label="Fechar"
-                        onClick={onClose}
-                        className="grid size-8 place-items-center rounded hover:bg-[#f1edf3]"
-                    >
-                        <X size={19} />
-                    </button>
-                </header>
-                {error && (
-                    <p
-                        role="alert"
-                        className="mb-3 rounded-lg border border-red-200 bg-red-50 p-2.5 text-sm text-red-800"
-                    >
-                        {error}
-                    </p>
-                )}
-                {confirmDelete ? (
-                    <div>
-                        <div className="mb-4 flex items-center gap-3">
-                            <span className="grid size-9 place-items-center rounded-full bg-[#ffe0df] text-red-700">
-                                <Trash2 size={17} />
-                            </span>
-                            <div>
-                                <p className="font-semibold">Excluir lembrete?</p>
-                                <p className="text-xs text-[#716b74]">
-                                    Esta ação não pode ser desfeita.
-                                </p>
-                            </div>
-                        </div>
-                        <div className="rounded-lg bg-[#ffe2df] p-3 text-xs text-red-800">
-                            Este lembrete será removido e você não receberá mais avisos para esta
-                            conta.
-                        </div>
-                        <footer className="mt-6 flex justify-end gap-2">
-                            <button
-                                type="button"
-                                onClick={() => setConfirmDelete(false)}
-                                className="rounded-lg border border-[#4e812f] px-4 py-2 text-sm text-[#3e6b25]"
-                            >
-                                Cancelar
-                            </button>
-                            <button
-                                type="button"
-                                disabled={deleting}
-                                onClick={() => void confirmRemoveReminder()}
-                                className="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-                            >
-                                {deleting ? "Excluindo…" : "Excluir"}
-                            </button>
-                        </footer>
-                    </div>
-                ) : viewOnly ? (
-                    <div>
-                        <div className="mb-5 flex items-center gap-3 rounded-lg bg-[#edf6e8] p-3 text-[#43752d]">
-                            <Bell size={20} />
-                            <div>
-                                <strong className="block text-sm">Detalhes do lembrete</strong>
-                                <span className="text-xs">
-                                    Informações do lembrete desta despesa.
-                                </span>
-                            </div>
-                        </div>
-                        <dl className="grid gap-4 text-sm">
-                            <div>
-                                <dt className="text-xs font-semibold">Despesa</dt>
-                                <dd className="mt-1 font-medium">{selectedExpense?.description}</dd>
-                            </div>
-                            <div>
-                                <dt className="text-xs font-semibold">Quando</dt>
-                                <dd className="mt-1">
-                                    {new Intl.DateTimeFormat("pt-BR", {
-                                        dateStyle: "medium",
-                                        timeStyle: "short",
-                                    }).format(new Date(selectedReminder.remindAt))}
-                                </dd>
-                            </div>
-                            <div>
-                                <dt className="text-xs font-semibold">Mensagem</dt>
-                                <dd className="mt-1 rounded-lg border border-[#ddd6df] p-3">
-                                    {selectedReminder.message || "Sem mensagem adicional."}
-                                </dd>
-                            </div>
-                            <div>
-                                <dt className="text-xs font-semibold">Status</dt>
-                                <dd className="mt-1 inline-flex rounded-full bg-[#e2f2dc] px-2.5 py-1 text-xs text-[#43752d]">
-                                    Ativo
-                                </dd>
-                            </div>
-                        </dl>
-                        <footer className="mt-6 flex flex-wrap justify-end gap-2">
-                            {canEditSelectedExpense && (
-                                <>
-                                    <button
-                                        type="button"
-                                        onClick={() => onModeChange("edit", selectedExpense!.id)}
-                                        className="rounded-lg border border-[#cfc6d1] px-4 py-2 text-sm"
-                                    >
-                                        Editar
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setConfirmDelete(true)}
-                                        className="rounded-lg border border-red-300 px-4 py-2 text-sm text-red-700"
-                                    >
-                                        Excluir
-                                    </button>
-                                </>
-                            )}
-                            <button
-                                type="button"
-                                onClick={onClose}
-                                className="rounded-lg bg-[#e9e6eb] px-4 py-2 text-sm"
-                            >
-                                Fechar
-                            </button>
-                        </footer>
-                    </div>
-                ) : (
-                    <form onSubmit={submit} className="grid gap-4">
-                        <div className="flex items-center gap-3 rounded-lg bg-[#edf6e8] p-3 text-[#43752d]">
-                            <Bell size={20} />
-                            <div>
-                                <strong className="block text-sm">
-                                    {mode === "edit" ? "Editar lembrete" : "Adicionar lembrete"}
-                                </strong>
-                                <span className="text-xs">
-                                    Configure um lembrete para esta despesa.
-                                </span>
-                            </div>
-                        </div>
-                        <label className="grid gap-1.5 text-xs font-semibold">
-                            Despesa
-                            <SystemSelect
-                                required
-                                value={selectedId}
-                                disabled={!!expenseId || mode === "edit"}
-                                onChange={(event) => setSelectedId(event.target.value)}
-                                className="h-10 rounded-md border border-[#cfc6d1] bg-white px-3 text-sm font-normal"
-                            >
-                                <option value="">Selecione uma despesa</option>
-                                {expenses
-                                    .filter(
-                                        (expense) =>
-                                            mode !== "create" ||
-                                            (!expense.reminder && canEditExpense(expense))
-                                    )
-                                    .map((expense) => (
-                                        <option key={expense.id} value={expense.id}>
-                                            {expense.description}
-                                        </option>
-                                    ))}
-                            </SystemSelect>
-                        </label>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <label className="grid gap-1.5 text-xs font-semibold">
-                                Data do lembrete
-                                <input
-                                    required={enabled}
-                                    type="date"
-                                    value={remindAt.slice(0, 10)}
-                                    onChange={(event) =>
-                                        setRemindAt(
-                                            `${event.target.value}T${remindAt.slice(11, 16) || "09:00"}`
-                                        )
-                                    }
-                                    className="h-10 rounded-md border border-[#cfc6d1] bg-white px-3 text-sm font-normal"
-                                />
-                            </label>
-                            <label className="grid gap-1.5 text-xs font-semibold">
-                                Horário
-                                <input
-                                    required={enabled}
-                                    type="time"
-                                    value={remindAt.slice(11, 16)}
-                                    onChange={(event) =>
-                                        setRemindAt(
-                                            `${remindAt.slice(0, 10)}T${event.target.value}`
-                                        )
-                                    }
-                                    className="h-10 rounded-md border border-[#cfc6d1] bg-white px-3 text-sm font-normal"
-                                />
-                            </label>
-                        </div>
-                        <label className="grid gap-1.5 text-xs font-semibold">
-                            Mensagem (opcional)
-                            <textarea
-                                maxLength={200}
-                                value={message}
-                                onChange={(event) => setMessage(event.target.value)}
-                                placeholder="Escreva uma mensagem para lembrar do pagamento"
-                                className="min-h-20 resize-y rounded-md border border-[#cfc6d1] bg-white px-3 py-2 text-sm font-normal"
-                            />
-                            <span className="text-right text-[10px] font-normal text-[#817b84]">
-                                {message.length}/200
-                            </span>
-                        </label>
-                        <label className="flex items-center justify-between rounded-lg border border-[#e3dce6] p-3 text-sm">
-                            <span>
-                                <strong className="block">Receber notificação</strong>
-                                <small className="text-xs text-[#817b84]">
-                                    Você será notificado na data e horário escolhidos.
-                                </small>
-                            </span>
-                            <SystemSwitch
-                                label="Receber notificação"
-                                checked={enabled}
-                                onCheckedChange={setEnabled}
-                            />
-                        </label>
-                        <footer className="flex justify-end gap-2">
-                            <button
-                                type="button"
-                                onClick={onClose}
-                                className="rounded-lg bg-[#e9e6eb] px-4 py-2 text-sm"
-                            >
-                                Cancelar
-                            </button>
-                            <button
-                                type="submit"
-                                disabled={saving || !selectedId}
-                                className="rounded-lg bg-[#25811c] px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-                            >
-                                {saving
-                                    ? "Salvando…"
-                                    : mode === "edit"
-                                      ? "Salvar lembrete"
-                                      : "Salvar lembrete"}
-                            </button>
-                        </footer>
-                    </form>
-                )}
-            </section>
-        </div>
-    );
-}
-
-function SubgroupModal({
-    editing,
-    expenses,
-    draftExpenses,
-    proofUploadingIds,
-    homes,
-    homeId,
-    name,
-    members,
-    selectedMemberIds,
-    loadingMembers,
-    saving,
-    error,
-    onHomeChange,
-    onNameChange,
-    onDraftExpensesChange,
-    onEditExpense,
-    onProofUpload,
-    onToggleMember,
-    onClose,
-    onSubmit,
-}: {
-    editing: boolean;
-    expenses: Expense[];
-    draftExpenses: SubgroupExpenseDraft[];
-    proofUploadingIds: string[];
-    homes: ExpenseHome[];
-    homeId: string;
-    name: string;
-    members: ExpenseHomeMember[];
-    selectedMemberIds: string[];
-    loadingMembers: boolean;
-    saving: boolean;
-    error: string;
-    onHomeChange: (homeId: string) => void;
-    onNameChange: (name: string) => void;
-    onDraftExpensesChange: (drafts: SubgroupExpenseDraft[]) => void;
-    onEditExpense: (expense: Expense) => void;
-    onProofUpload: (expense: Expense, file: File) => void;
-    onToggleMember: (memberId: string) => void;
-    onClose: () => void;
-    onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-}) {
-    const selectedMembers = members.filter((member) => selectedMemberIds.includes(member.id));
-    const [newExpense, setNewExpense] = useState<SubgroupExpenseDraft>({
-        description: "",
-        amount: "",
-        date: "",
-        paymentDate: "",
-        paymentStatus: "PENDING",
-    });
-    const [newExpenseError, setNewExpenseError] = useState("");
-    const totalCents =
-        expenses.reduce(
-            (sum, expense) => sum + amountToCents(expense.totalAmount ?? expense.amount),
-            0
-        ) + draftExpenses.reduce((sum, expense) => sum + amountToCents(expense.amount), 0);
-    const memberTotals = selectedMembers.map((member) => {
-        const expenseCents = expenses.reduce((sum, expense) => {
-            const allocation = expense.allocations?.find(
-                (item) => item.participationId === member.id
-            );
-            if (allocation) return sum + amountToCents(allocation.amount);
-            if (expense.allocationStrategy === "PERSONALIZADO") return sum;
-            const equalShare = equalAllocations(
-                expense.totalAmount ?? expense.amount,
-                selectedMembers
-            ).find((item) => item.participationId === member.id);
-            return sum + amountToCents(equalShare?.amount ?? "0");
-        }, 0);
-        const draftCents = draftExpenses.reduce((sum, expense) => {
-            const allocation = expense.allocations?.find(
-                (item) => item.participationId === member.id
-            );
-            if (allocation) return sum + amountToCents(allocation.amount);
-            const equalShare = equalAllocations(expense.amount, selectedMembers).find(
-                (item) => item.participationId === member.id
-            );
-            return sum + amountToCents(equalShare?.amount ?? "0");
-        }, 0);
-        return { ...member, cents: expenseCents + draftCents };
-    });
-    const draftAllocationTotal = (newExpense.allocations ?? []).reduce(
-        (sum, allocation) => sum + amountToCents(allocation.amount),
-        0
-    );
-
-    function addDraftExpense() {
-        setNewExpenseError("");
-        if (selectedMembers.length === 0) {
-            setNewExpenseError(
-                "Selecione os participantes do subgrupo antes de adicionar despesas."
-            );
-            return;
-        }
-        if (!newExpense.description.trim() || !newExpense.amount || !newExpense.date) {
-            setNewExpenseError("Preencha descrição, valor e vencimento da despesa.");
-            return;
-        }
-        if (amountToCents(newExpense.amount) <= 0 || !isValidDate(newExpense.date)) {
-            setNewExpenseError("Informe um valor maior que zero e uma data de vencimento válida.");
-            return;
-        }
-        if (newExpense.paymentStatus === "PAID" && !newExpense.paymentDate) {
-            setNewExpenseError("Informe a data em que esta despesa foi paga.");
-            return;
-        }
-        if (newExpense.allocations && draftAllocationTotal !== amountToCents(newExpense.amount)) {
-            setNewExpenseError("A divisão precisa somar exatamente o valor da despesa.");
-            return;
-        }
-        onDraftExpensesChange([
-            ...draftExpenses,
-            {
-                ...newExpense,
-                description: newExpense.description.trim(),
-                amount: newExpense.amount.replace(",", "."),
-                paymentDate: newExpense.paymentStatus === "PAID" ? newExpense.paymentDate : null,
-            },
-        ]);
-        setNewExpense({
-            description: "",
-            amount: "",
-            date: "",
-            paymentDate: "",
-            paymentStatus: "PENDING",
-        });
-    }
-    return (
-        <div
-            className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#17131a]/55 p-4"
-            onMouseDown={(event) => {
-                if (event.target === event.currentTarget) onClose();
-            }}
-        >
-            <section
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="subgroup-modal-title"
-                className="my-auto w-full max-w-[560px] rounded-2xl bg-[#fffaff] px-6 py-5 shadow-2xl sm:px-8"
-            >
-                <header className="mb-5 flex items-center justify-between border-b border-[#958e98] pb-2">
-                    <h2 id="subgroup-modal-title" className="text-xl font-semibold">
-                        {editing ? "Editar subgrupo" : "Criar subgrupo"}
-                    </h2>
-                    <button
-                        type="button"
-                        aria-label="Fechar"
-                        onClick={onClose}
-                        className="grid size-8 place-items-center rounded text-[#514c56] hover:bg-[#f1edf3]"
-                    >
-                        <X size={20} />
-                    </button>
-                </header>
-                <form onSubmit={onSubmit} noValidate className="grid gap-4">
-                    {error && (
-                        <div
-                            role="alert"
-                            className="rounded-lg border border-red-200 bg-red-50 p-2.5 text-sm text-red-800"
-                        >
-                            {error}
-                        </div>
-                    )}
-                    {homes.length > 1 ? (
-                        <label className="grid gap-1.5 text-xs font-medium">
-                            Residência
-                            <SystemSelect
-                                aria-label="Residência"
-                                value={homeId}
-                                onChange={(event) => onHomeChange(event.target.value)}
-                                className="h-10 rounded-md border border-[#cfc6d1] bg-white px-3 text-sm font-normal"
-                            >
-                                {homes.map((home) => (
-                                    <option key={home.id} value={home.id}>
-                                        {home.name}
-                                    </option>
-                                ))}
-                            </SystemSelect>
-                        </label>
-                    ) : (
-                        <p className="text-sm text-[#625c66]">Residência: {homes[0]?.name}</p>
-                    )}
-                    <label className="grid gap-1.5 text-xs font-medium">
-                        <span>
-                            Nome do subgrupo <span className="text-red-600">*</span>
-                        </span>
-                        <input
-                            autoFocus
-                            required
-                            maxLength={150}
-                            value={name}
-                            onChange={(event) => onNameChange(event.target.value)}
-                            placeholder="Ex.: Grupo do café"
-                            aria-invalid={error === "Informe o nome do subgrupo." && !name.trim()}
-                            className={`h-10 rounded-md border ${error === "Informe o nome do subgrupo." && !name.trim() ? "border-red-500" : "border-[#cfc6d1]"} bg-white px-3 text-sm font-normal`}
-                        />
-                    </label>
-                    <fieldset className="grid gap-2">
-                        <legend className="text-xs font-medium">
-                            Integrantes do grupo <span className="text-red-600">*</span>
-                        </legend>
-                        {loadingMembers ? (
-                            <LoadingPlaceholder label="Carregando moradores…" />
-                        ) : members.length === 0 ? (
-                            <p className="text-sm text-[#716b74]">
-                                Nenhum morador ativo disponível.
-                            </p>
-                        ) : (
-                            <div
-                                className={`max-h-48 space-y-1 overflow-y-auto rounded-lg border p-2 ${error === "Selecione pelo menos um morador." && selectedMemberIds.length === 0 ? "border-red-500" : "border-[#ddd6df]"}`}
-                            >
-                                {members.map((member) => (
-                                    <label
-                                        key={member.id}
-                                        className="flex cursor-pointer items-center gap-2 rounded px-2 py-2 text-sm hover:bg-[#f5f2f6]"
-                                    >
-                                        <input
-                                            type="checkbox"
-                                            checked={selectedMemberIds.includes(member.id)}
-                                            onChange={() => onToggleMember(member.id)}
-                                        />
-                                        {member.name}
-                                    </label>
-                                ))}
-                            </div>
-                        )}
-                        {selectedMemberIds.length > 0 && (
-                            <div
-                                className="flex flex-wrap gap-1.5"
-                                aria-label="Integrantes selecionados"
-                            >
-                                {selectedMemberIds.map((memberId) => {
-                                    const member = members.find((item) => item.id === memberId);
-                                    return member ? (
-                                        <span
-                                            key={memberId}
-                                            className="rounded-full bg-[#edf6e8] px-2.5 py-1 text-[11px] font-medium text-[#43752d]"
-                                        >
-                                            {member.name}
-                                        </span>
-                                    ) : null;
-                                })}
-                            </div>
-                        )}
-                    </fieldset>
-                    <section className="grid gap-3 border-t border-[#e6e0e8] pt-3">
-                        <div>
-                            <h3 className="text-xs font-semibold">Despesas compartilhadas</h3>
-                            <div className="mt-1 overflow-hidden rounded-lg border border-[#ded7e1] text-xs">
-                                <div className="grid grid-cols-[1fr_auto] bg-[#faf8fb] px-3 py-2 font-medium text-[#77717c]">
-                                    <span>Conta, vencimento e pagamento</span>
-                                    <span>Valor</span>
-                                </div>
-                                {expenses.length ? (
-                                    expenses.map((expense) => (
-                                        <SharedExpenseRow
-                                            key={expense.id}
-                                            expense={expense}
-                                            canEdit={!!expense.canEdit}
-                                            proofUploading={proofUploadingIds.includes(expense.id)}
-                                            onEdit={() => onEditExpense(expense)}
-                                            onProofUpload={(file) => onProofUpload(expense, file)}
-                                        />
-                                    ))
-                                ) : (
-                                    <p className="px-3 py-2 text-[#817b84]">
-                                        Nenhuma despesa compartilhada.
-                                    </p>
-                                )}
-                            </div>
-                        </div>
-                        <section className="grid gap-3 rounded-lg border border-[#ded7e1] bg-white p-3">
-                            <div>
-                                <h3 className="text-xs font-semibold">
-                                    Adicionar despesa ao subgrupo
-                                </h3>
-                                <p className="mt-1 text-[10px] text-[#817b84]">
-                                    Cada conta fica vinculada individualmente ao subgrupo.
-                                </p>
-                            </div>
-                            {newExpenseError && (
-                                <p
-                                    role="alert"
-                                    className="rounded border border-red-200 bg-red-50 p-2 text-[11px] text-red-800"
-                                >
-                                    {newExpenseError}
-                                </p>
-                            )}
-                            <label className="grid gap-1 text-[11px] font-medium">
-                                Descrição da conta
-                                <input
-                                    value={newExpense.description}
-                                    onChange={(event) =>
-                                        setNewExpense({
-                                            ...newExpense,
-                                            description: event.target.value,
-                                        })
-                                    }
-                                    maxLength={255}
-                                    placeholder="Ex.: Energia, internet"
-                                    className="h-9 rounded-md border border-[#cfc6d1] px-2 text-xs font-normal"
-                                />
-                            </label>
-                            <div className="grid gap-2 sm:grid-cols-2">
-                                <label className="grid gap-1 text-[11px] font-medium">
-                                    Valor total
-                                    <input
-                                        inputMode="decimal"
-                                        value={newExpense.amount}
-                                        onChange={(event) =>
-                                            setNewExpense({
-                                                ...newExpense,
-                                                amount: event.target.value,
-                                            })
-                                        }
-                                        placeholder="0,00"
-                                        className="h-9 rounded-md border border-[#cfc6d1] px-2 text-xs font-normal"
-                                    />
-                                </label>
-                                <label className="grid gap-1 text-[11px] font-medium">
-                                    Data de vencimento
-                                    <input
-                                        type="date"
-                                        value={newExpense.date}
-                                        onChange={(event) =>
-                                            setNewExpense({
-                                                ...newExpense,
-                                                date: event.target.value,
-                                            })
-                                        }
-                                        className="h-9 rounded-md border border-[#cfc6d1] px-2 text-xs font-normal"
-                                    />
-                                </label>
-                            </div>
-                            <div className="grid gap-2 sm:grid-cols-2">
-                                <label className="grid gap-1 text-[11px] font-medium">
-                                    Status
-                                    <SystemSelect
-                                        value={newExpense.paymentStatus}
-                                        onChange={(event) =>
-                                            setNewExpense({
-                                                ...newExpense,
-                                                paymentStatus: event.target
-                                                    .value as SubgroupExpenseDraft["paymentStatus"],
-                                            })
-                                        }
-                                        className="h-9 rounded-md border border-[#cfc6d1] bg-white px-2 text-xs font-normal"
-                                    >
-                                        <option value="PENDING">Pendente</option>
-                                        <option value="PAID">Pago</option>
-                                    </SystemSelect>
-                                </label>
-                                {newExpense.paymentStatus === "PAID" && (
-                                    <label className="grid gap-1 text-[11px] font-medium">
-                                        Data do pagamento
-                                        <input
-                                            type="date"
-                                            value={newExpense.paymentDate ?? ""}
-                                            onChange={(event) =>
-                                                setNewExpense({
-                                                    ...newExpense,
-                                                    paymentDate: event.target.value,
-                                                })
-                                            }
-                                            className="h-9 rounded-md border border-[#cfc6d1] px-2 text-xs font-normal"
-                                        />
-                                    </label>
-                                )}
-                            </div>
-                            <div className="grid gap-2 rounded border border-[#eee9f0] p-2">
-                                <label className="flex items-center justify-between gap-2 text-[11px] font-medium">
-                                    Rateio desta despesa
-                                    <SystemSelect
-                                        aria-label="Tipo de divisão da despesa"
-                                        value={newExpense.allocations ? "CUSTOM" : "EQUAL"}
-                                        onChange={(event) =>
-                                            setNewExpense({
-                                                ...newExpense,
-                                                allocations:
-                                                    event.target.value === "CUSTOM"
-                                                        ? equalAllocations(
-                                                              newExpense.amount,
-                                                              selectedMembers
-                                                          )
-                                                        : undefined,
-                                            })
-                                        }
-                                        className="h-8 rounded border border-[#cfc6d1] bg-white px-2 text-[10px]"
-                                    >
-                                        <option value="EQUAL">Igualitário</option>
-                                        <option value="CUSTOM">Personalizado</option>
-                                    </SystemSelect>
-                                </label>
-                                {newExpense.allocations &&
-                                    selectedMembers.map((member) => {
-                                        const allocation = newExpense.allocations?.find(
-                                            (item) => item.participationId === member.id
-                                        );
-                                        return (
-                                            <label
-                                                key={member.id}
-                                                className="flex items-center justify-between gap-2 text-[10px]"
-                                            >
-                                                {member.name}
-                                                <span className="flex h-7 w-28 items-center rounded border border-[#cfc6d1] px-2">
-                                                    R$
-                                                    <input
-                                                        aria-label={`Valor de ${member.name} nesta despesa`}
-                                                        inputMode="decimal"
-                                                        value={allocation?.amount ?? "0.00"}
-                                                        onChange={(event) =>
-                                                            setNewExpense({
-                                                                ...newExpense,
-                                                                allocations: selectedMembers.map(
-                                                                    (item) => ({
-                                                                        participationId: item.id,
-                                                                        amount:
-                                                                            item.id === member.id
-                                                                                ? event.target.value
-                                                                                : (newExpense.allocations?.find(
-                                                                                      (part) =>
-                                                                                          part.participationId ===
-                                                                                          item.id
-                                                                                  )?.amount ??
-                                                                                  "0.00"),
-                                                                    })
-                                                                ),
-                                                            })
-                                                        }
-                                                        className="ml-1 min-w-0 flex-1 border-0 bg-transparent text-right outline-none"
-                                                    />
-                                                </span>
-                                            </label>
-                                        );
-                                    })}
-                                {newExpense.allocations && (
-                                    <p
-                                        className={`text-right text-[10px] ${draftAllocationTotal === amountToCents(newExpense.amount) ? "text-[#43752d]" : "text-red-700"}`}
-                                    >
-                                        Divisão: {formatCurrency(draftAllocationTotal / 100)} de{" "}
-                                        {formatCurrency(amountToCents(newExpense.amount) / 100)}
-                                    </p>
-                                )}
-                            </div>
-                            <button
-                                type="button"
-                                disabled={saving}
-                                onClick={addDraftExpense}
-                                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-[#4e812f] px-3 text-xs font-medium text-[#3e6b25] hover:bg-[#f0f7ec] disabled:opacity-50"
-                            >
-                                <Plus size={14} /> Adicionar esta despesa
-                            </button>
-                            {!!draftExpenses.length && (
-                                <div
-                                    className="grid gap-1"
-                                    aria-label="Despesas aguardando salvamento"
-                                >
-                                    {draftExpenses.map((expense, index) => (
-                                        <div
-                                            key={`${expense.description}-${index}`}
-                                            className="flex items-center justify-between gap-2 rounded bg-[#f7faf4] px-2 py-1.5 text-[10px]"
-                                        >
-                                            <span className="min-w-0 truncate">
-                                                {expense.description} ·{" "}
-                                                {formatCurrency(expense.amount)} ·{" "}
-                                                {expense.allocations
-                                                    ? "rateio personalizado"
-                                                    : "rateio igualitário"}
-                                            </span>
-                                            <button
-                                                type="button"
-                                                aria-label={`Remover ${expense.description}`}
-                                                onClick={() =>
-                                                    onDraftExpensesChange(
-                                                        draftExpenses.filter(
-                                                            (_, itemIndex) => itemIndex !== index
-                                                        )
-                                                    )
-                                                }
-                                                className="rounded p-1 text-red-700 hover:bg-red-50"
-                                            >
-                                                <Trash2 size={13} />
-                                            </button>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                        </section>
-                        <div className="grid gap-3 rounded-lg border border-[#ded7e1] p-3 sm:grid-cols-2">
-                            <div>
-                                <h3 className="mb-2 text-xs font-semibold">
-                                    Resumo e divisão financeira
-                                </h3>
-                                <p className="text-[11px]">
-                                    Total de despesas:{" "}
-                                    <strong>{formatCurrency(totalCents / 100)}</strong>
-                                </p>
-                                <p className="mt-1 text-[11px]">
-                                    Divisão:{" "}
-                                    {expenses.some(
-                                        (expense) => expense.allocationStrategy === "PERSONALIZADO"
-                                    ) || draftExpenses.some((expense) => expense.allocations)
-                                        ? "Personalizada por conta"
-                                        : `Igual (${selectedMemberIds.length} ${selectedMemberIds.length === 1 ? "pessoa" : "pessoas"})`}
-                                </p>
-                                <div className="mt-2 grid gap-1 border-t border-[#eee9f0] pt-2">
-                                    {memberTotals.map((member) => (
-                                        <p
-                                            key={member.id}
-                                            className="flex justify-between gap-2 text-[11px]"
-                                        >
-                                            <span>{member.name}</span>
-                                            <strong>{formatCurrency(member.cents / 100)}</strong>
-                                        </p>
-                                    ))}
-                                    {!memberTotals.length && (
-                                        <p className="text-[10px] text-[#817b84]">
-                                            Selecione participantes para visualizar a divisão.
-                                        </p>
-                                    )}
-                                </div>
-                            </div>
-                            <fieldset className="min-w-0">
-                                <legend className="mb-2 text-xs font-semibold">
-                                    Participantes
-                                </legend>
-                                <div className="max-h-24 space-y-1 overflow-y-auto">
-                                    {selectedMemberIds.map((memberId) => {
-                                        const member = members.find((item) => item.id === memberId);
-                                        return member ? (
-                                            <div
-                                                key={memberId}
-                                                className="flex items-center justify-between rounded border border-[#e6e0e8] px-2 py-1 text-[10px]"
-                                            >
-                                                <span>{member.name}</span>
-                                                <span className="rounded bg-[#fff1c2] px-1.5 py-0.5">
-                                                    Pendente
-                                                </span>
-                                            </div>
-                                        ) : null;
-                                    })}
-                                    {selectedMemberIds.length === 0 && (
-                                        <p className="text-[10px] text-[#817b84]">
-                                            Selecione participantes para visualizar a divisão.
-                                        </p>
-                                    )}
-                                </div>
-                            </fieldset>
-                        </div>
-                    </section>
-                    <footer className="mt-2 flex justify-end gap-2">
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="rounded-lg border border-[#cfc6d1] px-4 py-2 text-sm"
-                        >
-                            Cancelar
-                        </button>
-                        <button
-                            type="submit"
-                            disabled={saving || loadingMembers || members.length === 0}
-                            className="rounded-lg bg-[#4e812f] px-4 py-2 text-sm font-medium text-white hover:bg-[#3e6b25] disabled:opacity-50"
-                        >
-                            {saving
-                                ? "Salvando…"
-                                : editing
-                                  ? "Salvar alterações"
-                                  : "Criar subgrupo"}
-                        </button>
-                    </footer>
-                </form>
-            </section>
-        </div>
-    );
-}
-
-function ExpenseSummaryDialog({
-    type,
-    expenses,
-    onClose,
-    onSelectExpense,
-}: {
-    type: ExpenseSummaryModal;
-    expenses: Expense[];
-    onClose: () => void;
-    onSelectExpense: (expense: Expense) => void;
-}) {
-    const [page, setPage] = useState(0);
-    const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
-    const now = new Date();
-    const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-    const monthExpenses = selectedMonth
-        ? sortExpenses(expenses.filter((expense) => expense.date?.startsWith(selectedMonth)))
-        : null;
-    const rows =
-        monthExpenses ??
-        (type === "PENDING"
-            ? sortExpenses(expenses.filter((expense) => expense.paymentStatus === "PENDING"))
-            : type === "PAID_THIS_MONTH"
-              ? sortExpenses(
-                    expenses.filter(
-                        (expense) =>
-                            expense.paymentStatus === "PAID" &&
-                            expense.paidAt?.startsWith(monthPrefix)
-                    )
-                )
-              : Array.from({ length: 3 }, (_, index) => {
-                    const month = new Date(now.getFullYear(), now.getMonth() - index, 1);
-                    const prefix = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
-                    const monthExpenses = expenses.filter((expense) =>
-                        expense.date?.startsWith(prefix)
-                    );
-                    return {
-                        id: prefix,
-                        description: new Intl.DateTimeFormat("pt-BR", { month: "long" }).format(
-                            month
-                        ),
-                        amount: centsToAmount(
-                            monthExpenses.reduce(
-                                (sum, expense) => sum + amountToCents(expense.amount),
-                                0
-                            )
-                        ),
-                        date: null,
-                        subgroup: null,
-                        paymentStatus: "PAID" as const,
-                        paidBy: null,
-                        paidAt: null,
-                        canEdit: false,
-                    } satisfies Expense;
-                }));
-    const pageCount = Math.max(1, Math.ceil(rows.length / 3));
-    const visibleRows = rows.slice(page * 3, page * 3 + 3);
-    const title = selectedMonth
-        ? new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(
-              new Date(`${selectedMonth}-01T00:00:00`)
-          )
-        : type === "PENDING"
-          ? "Total a pagar"
-          : type === "PAID_THIS_MONTH"
-            ? "Total pago"
-            : "Média Mensal";
-    const subtitle = selectedMonth
-        ? "Despesas deste mês"
-        : type === "PENDING"
-          ? "Todas as contas faltantes a pagar"
-          : type === "PAID_THIS_MONTH"
-            ? "Todas as contas pagas no último mês"
-            : "Média de conta de cada Mês";
-
-    return (
-        <div
-            className="fixed inset-0 z-[60] grid place-items-center overflow-y-auto bg-[#17131a]/70 p-4"
-            onMouseDown={(event) => event.target === event.currentTarget && onClose()}
-        >
-            <section
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="expense-summary-title"
-                className="my-auto w-full max-w-[370px] rounded-2xl bg-[#fff] px-4 py-3.5 shadow-2xl"
-            >
-                <header className="mb-3 flex items-start justify-between">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                        <span
-                            className={`grid size-7 shrink-0 place-items-center rounded-lg ${type === "PENDING" ? "bg-red-100 text-red-600" : type === "PAID_THIS_MONTH" ? "bg-green-200 text-green-700" : "bg-[#eeeaf0] text-[#79737c]"}`}
-                        >
-                            {type === "PENDING" ? (
-                                <Wallet size={17} />
-                            ) : type === "PAID_THIS_MONTH" ? (
-                                <Check size={18} />
-                            ) : (
-                                <span>↗</span>
-                            )}
-                        </span>
-                        <div className="min-w-0">
-                            <h2 id="expense-summary-title" className="truncate text-sm font-bold">
-                                {title}
-                            </h2>
-                            <p className="truncate text-[10px] text-[#817b84]">{subtitle}</p>
-                        </div>
-                    </div>
-                    {selectedMonth && (
-                        <button
-                            type="button"
-                            aria-label="Voltar aos meses"
-                            onClick={() => {
-                                setSelectedMonth(null);
-                                setPage(0);
-                            }}
-                            className="ml-2 grid size-6 shrink-0 cursor-pointer place-items-center rounded hover:bg-[#f1edf3]"
-                        >
-                            <ArrowLeft size={16} />
-                        </button>
-                    )}
-                    <button
-                        type="button"
-                        aria-label="Fechar"
-                        onClick={onClose}
-                        className="ml-2 grid size-6 shrink-0 cursor-pointer place-items-center rounded hover:bg-[#f1edf3]"
-                    >
-                        <X size={17} />
-                    </button>
-                </header>
-
-                {visibleRows.length === 0 ? (
-                    <p className="rounded-lg border border-[#dedade] px-3 py-5 text-center text-xs text-[#817b84]">
-                        {type === "PENDING"
-                            ? "Nenhuma conta pendente."
-                            : "Nenhuma despesa encontrada neste período."}
-                    </p>
-                ) : (
-                    <ul className="space-y-2.5">
-                        {visibleRows.map((expense) => (
-                            <li key={expense.id}>
-                                <button
-                                    type="button"
-                                    disabled={
-                                        type === "LAST_3_MONTHS"
-                                            ? Boolean(selectedMonth && !expense.canEdit)
-                                            : !expense.canEdit
-                                    }
-                                    onClick={() => {
-                                        if (type === "LAST_3_MONTHS" && !selectedMonth) {
-                                            setSelectedMonth(expense.id);
-                                            setPage(0);
-                                        } else {
-                                            onSelectExpense(expense);
-                                        }
-                                    }}
-                                    className="flex min-h-[48px] w-full cursor-pointer items-center gap-2 rounded-lg border border-[#dedade] px-2.5 py-1.5 text-left hover:bg-[#faf9fa] disabled:cursor-default disabled:hover:bg-white"
-                                >
-                                    <span className="min-w-0 flex-1">
-                                        <span className="block truncate text-[10px] font-semibold">
-                                            {expense.description}
-                                        </span>
-                                        <span className="block truncate text-[8px] text-[#817b84]">
-                                            ◷ Vencimento:{" "}
-                                            {expense.date
-                                                ? formatDate(expense.date)
-                                                : "Sem vencimento"}
-                                        </span>
-                                    </span>
-                                    <span className="max-w-[72px] truncate rounded-full border border-[#cfc9ce] bg-[#f4f1f3] px-2 py-1 text-[9px]">
-                                        {expense.subgroup?.nome ?? (scopeLabel(expense) || "Casa")}
-                                    </span>
-                                    <span className="shrink-0 rounded-full border border-[#cfc9ce] bg-[#f4f1f3] px-2 py-1 text-[9px] font-semibold">
-                                        {formatCurrency(expense.amount)}
-                                    </span>
-                                    <ChevronRight size={14} className="shrink-0 text-[#b6c3cf]" />
-                                </button>
-                            </li>
-                        ))}
-                    </ul>
-                )}
-
-                {pageCount > 1 && (
-                    <nav
-                        aria-label="Paginação das despesas"
-                        className="mt-3 flex items-center justify-center gap-1.5"
-                    >
-                        {Array.from({ length: pageCount }, (_, index) => (
-                            <button
-                                key={index}
-                                type="button"
-                                onClick={() => setPage(index)}
-                                aria-current={page === index ? "page" : undefined}
-                                className={`grid size-5 cursor-pointer place-items-center rounded text-[9px] ${page === index ? "bg-[#b4c9a9] font-semibold text-[#38572c]" : "text-[#817b84] hover:bg-[#f1edf3]"}`}
-                            >
-                                {index + 1}
-                            </button>
-                        ))}
-                    </nav>
-                )}
-            </section>
-        </div>
-    );
-}
-
-function scopeLabel(expense: Expense) {
-    return expense.scope === "PERSONAL" ? "Pessoal" : (expense.homeName ?? "Casa");
-}
-
-function SummaryCard({
-    icon,
-    iconClass,
-    label,
-    value,
-    valueClass,
-    detail,
-    detailIcon,
-    onClick,
-}: {
-    icon: ReactNode;
-    iconClass: string;
-    label: string;
-    value: string;
-    valueClass: string;
-    detail: string;
-    detailIcon?: ReactNode;
-    onClick: () => void;
-}) {
-    return (
-        <button
-            type="button"
-            onClick={onClick}
-            className="min-h-[126px] cursor-pointer rounded-xl border border-[#d7ceda] p-3 text-left transition-colors hover:border-[#9cbe8b] hover:bg-[#fbfef9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4e812f]"
-        >
-            <div className="mb-2 flex items-center gap-2.5">
-                <span className={`grid size-7 place-items-center rounded-lg ${iconClass}`}>
-                    {icon}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-sm">{label}</span>
-                <ChevronRight size={17} className="shrink-0 text-[#55505a]" />
-            </div>
-            <p className={`text-[21px] font-bold ${valueClass}`}>{value}</p>
-            <p className="mt-1 flex items-center gap-2 text-[11px] leading-tight text-[#4a454e]">
-                {detailIcon}
-                {detail}
-            </p>
-        </button>
-    );
-}
-
-function CalendarWidget({ expenses }: { expenses: Expense[] }) {
-    const [month, setMonth] = useState(() => new Date());
-    const first = new Date(month.getFullYear(), month.getMonth(), 1);
-    const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-    const leadingDays = first.getDay();
-    const cells = Array.from(
-        { length: Math.ceil((leadingDays + daysInMonth) / 7) * 7 },
-        (_, index) => {
-            const day = index - leadingDays + 1;
-            return day > 0 && day <= daysInMonth ? day : null;
-        }
-    );
-    const monthName = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(
-        month
-    );
-
-    function changeMonth(offset: number) {
-        setMonth((current) => new Date(current.getFullYear(), current.getMonth() + offset, 1));
-    }
-
-    return (
-        <section
-            className="min-w-0 overflow-hidden rounded-lg border border-[#d9d0dc] bg-[#fffaff] p-3 sm:p-4"
-            aria-label="Calendário de despesas"
-        >
-            <div className="mb-3 flex items-center justify-between">
-                <button
-                    type="button"
-                    aria-label="Mês anterior"
-                    onClick={() => changeMonth(-1)}
-                    className="grid size-6 place-items-center rounded-md border border-[#e6e0e8] text-[#52843b]"
-                >
-                    <ArrowLeft size={13} />
-                </button>
-                <h2 className="text-xs font-semibold capitalize">{monthName}</h2>
-                <button
-                    type="button"
-                    aria-label="Próximo mês"
-                    onClick={() => changeMonth(1)}
-                    className="grid size-6 place-items-center rounded-md border border-[#e6e0e8] text-[#52843b]"
-                >
-                    <ArrowRight size={13} />
-                </button>
-            </div>
-            <div className="grid min-w-0 grid-cols-7 justify-items-center gap-x-0.5 gap-y-1 text-center">
-                {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((day) => (
-                    <span
-                        key={day}
-                        className="min-w-0 py-1 text-[8px] text-[#77717c] sm:text-[9px]"
-                    >
-                        {day}
-                    </span>
-                ))}
-                {cells.map((day, index) => {
-                    const dateKey = day
-                        ? localIsoDate(new Date(month.getFullYear(), month.getMonth(), day))
-                        : "";
-                    const dayExpenses = expenses.filter(
-                        (expense) => expense.date?.slice(0, 10) === dateKey
-                    );
-                    const hasPaid = dayExpenses.some((expense) => expense.paymentStatus === "PAID");
-                    const hasPending = dayExpenses.some(
-                        (expense) => expense.paymentStatus === "PENDING"
-                    );
-                    const isOverdue = hasPending && dateKey < localIsoDate(new Date());
-                    const isToday =
-                        day === new Date().getDate() &&
-                        month.getMonth() === new Date().getMonth() &&
-                        month.getFullYear() === new Date().getFullYear();
-                    return (
-                        <span
-                            key={`${day ?? "empty"}-${index}`}
-                            className={`relative grid aspect-square w-full max-w-7 place-items-center rounded-lg text-[9px] ${day ? "text-[#36313a]" : "text-transparent"} ${isToday ? "bg-[#578841] font-semibold text-white" : ""}`}
-                        >
-                            {day ?? "·"}
-                            {!isToday && (hasPaid || hasPending) && (
-                                <i
-                                    className={`absolute bottom-0.5 size-1 rounded-full ${isOverdue ? "bg-red-500" : hasPending ? "bg-blue-500" : "bg-green-600"}`}
-                                />
-                            )}
-                        </span>
-                    );
-                })}
-            </div>
-            <div className="mt-3 flex flex-wrap justify-center gap-x-3 gap-y-1 text-[8px] text-[#5e5962]">
-                <span className="inline-flex items-center gap-1">
-                    <i className="size-1 rounded-full bg-green-600" />
-                    Contas pagas
-                </span>
-                <span className="inline-flex items-center gap-1">
-                    <i className="size-1 rounded-full bg-blue-500" />
-                    Contas a pagar
-                </span>
-                <span className="inline-flex items-center gap-1">
-                    <i className="size-1 rounded-full bg-red-500" />
-                    Atrasadas
-                </span>
-            </div>
-        </section>
-    );
-}
-
-const expenseCellClass = "min-w-0 wrap-anywhere 2xl:px-3 2xl:py-3";
-const expenseActionClass =
-    "grid size-8 shrink-0 place-items-center rounded border bg-card transition-colors enabled:cursor-pointer enabled:hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50";
-const expenseActionColor = "border-muted-foreground text-foreground";
-
-function ExpenseCellLabel({ children }: { children: string }) {
-    return (
-        <span
-            aria-hidden="true"
-            className="mb-1 block text-[10px] font-medium text-muted-foreground 2xl:hidden"
-        >
-            {children}
-        </span>
-    );
-}
-
-function ExpenseRow({
-    expense,
-    onEdit,
-    onDelete,
-    personalMode,
-    canEditReminder,
-    paymentUpdating,
-    onTogglePaid,
-    onReminder,
-    proofUploading,
-    onProofUpload,
-}: {
-    expense: Expense;
-    onEdit: (expense: Expense) => void;
-    onDelete: (expense: Expense) => void;
-    personalMode: boolean;
-    canEditReminder: boolean;
-    paymentUpdating: boolean;
-    onTogglePaid: () => void;
-    onReminder: () => void;
-    proofUploading: boolean;
-    onProofUpload: (file: File) => void;
-}) {
-    const proofInput = useRef<HTMLInputElement>(null);
-    const paid = expense.paymentStatus === "PAID";
-    const overdue =
-        expense.paymentStatus === "PENDING" &&
-        !!expense.date &&
-        expense.date < localIsoDate(new Date());
-    const group = expense.sourceLabel ?? expense.subgroup?.nome ?? expense.homeName ?? "Casa";
-    return (
-        <tr
-            role="row"
-            className="relative grid grid-cols-2 items-start gap-x-3 gap-y-3 px-4 py-3 text-[#333039] hover:bg-[#fcf9fd] sm:grid-cols-3 2xl:table-row 2xl:p-0"
-        >
-            {personalMode && (
-                <td role="cell" className="absolute left-4 top-3 2xl:static 2xl:px-3 2xl:py-3">
-                    <input
-                        type="checkbox"
-                        aria-label={`Marcar ${expense.description} como paga`}
-                        checked={paid}
-                        disabled={paymentUpdating}
-                        onChange={onTogglePaid}
-                    />
-                </td>
-            )}
-            <th
-                role="rowheader"
-                scope="row"
-                className={`col-span-full text-xs font-semibold ${expenseCellClass} ${personalMode ? "pl-7" : ""}`}
-            >
-                <span className="block">{expense.description}</span>
-                <span className="mt-0.5 block text-[10px] font-normal text-[#8b8490]">
-                    {expense.scope === "PERSONAL"
-                        ? "Despesa pessoal"
-                        : personalMode
-                          ? "Sua parte da despesa"
-                          : paid
-                            ? "Despesa paga"
-                            : "Despesa da casa"}
-                </span>
-            </th>
-            <td role="cell" className={expenseCellClass}>
-                <ExpenseCellLabel>Categoria</ExpenseCellLabel>
-                <span className="inline-flex max-w-full items-center gap-1.5 text-[#4f7ba2]">
-                    <span className="grid size-6 shrink-0 place-items-center rounded-full bg-[#e9f1fb]">
-                        <House size={13} />
-                    </span>
-                    <span className="min-w-0">{group}</span>
-                </span>
-            </td>
-            <td role="cell" className={expenseCellClass}>
-                <ExpenseCellLabel>Pago por</ExpenseCellLabel>
-                {paid && expense.paidBy ? (
-                    <span className="inline-flex max-w-full items-center gap-1.5 text-[#79737c]">
-                        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-[#4f90cb] text-[10px] text-white">
-                            {expense.paidBy.slice(0, 1).toUpperCase()}
-                        </span>
-                        <span className="min-w-0">{expense.paidBy}</span>
-                    </span>
-                ) : (
-                    <span className="text-[#aaa4ad]">—</span>
-                )}
-            </td>
-            <td role="cell" className={expenseCellClass}>
-                <ExpenseCellLabel>Data</ExpenseCellLabel>
-                {formatDate(expense.date)}
-            </td>
-            <td role="cell" className={expenseCellClass}>
-                <ExpenseCellLabel>Valor</ExpenseCellLabel>
-                <span className="font-medium">{formatCurrency(expense.amount)}</span>
-            </td>
-            <td role="cell" className={expenseCellClass}>
-                <ExpenseCellLabel>Vencimento</ExpenseCellLabel>
-                <span className={overdue ? "font-semibold text-red-600" : "font-medium"}>
-                    {formatDate(expense.date)}
-                </span>
-                {overdue && <span className="mt-0.5 block text-[10px] text-red-600">Atrasada</span>}
-            </td>
-            <td role="cell" className={expenseCellClass}>
-                <ExpenseCellLabel>Status</ExpenseCellLabel>
-                <span
-                    className={`rounded-lg px-2.5 py-1 text-[10px] font-medium ${paid ? "bg-[#e8f3e8] text-[#4a8b45]" : "bg-[#fff2cb] text-[#bd7a00]"}`}
-                >
-                    {paid ? "Pago" : "Pendente"}
-                </span>
-            </td>
-            <td role="cell" className={expenseCellClass}>
-                <ExpenseCellLabel>Comprovante</ExpenseCellLabel>
-                <div className="flex flex-wrap items-center gap-1 2xl:flex-col">
-                    {expense.canEdit && (
-                        <>
-                            <input
-                                ref={proofInput}
-                                type="file"
-                                accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
-                                className="sr-only"
-                                tabIndex={-1}
-                                aria-label={`Selecionar comprovante para ${expense.description}`}
-                                onChange={(event) => {
-                                    const file = event.target.files?.[0];
-                                    if (file) onProofUpload(file);
-                                    event.target.value = "";
-                                }}
-                            />
-                            <button
-                                type="button"
-                                aria-label={`Anexar comprovante para ${expense.description}`}
-                                disabled={proofUploading}
-                                onClick={() => proofInput.current?.click()}
-                                className={`${expenseActionClass} ${expenseActionColor}`}
-                            >
-                                <Paperclip size={15} />
-                            </button>
-                        </>
-                    )}
-                    {!!expense.proofs?.length && (
-                        <div className="flex min-w-0 flex-wrap items-center gap-1 2xl:justify-center">
-                            {expense.proofs.map((proof, index) => (
-                                <a
-                                    key={proof.id}
-                                    href={proof.url}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    aria-label={`Visualizar comprovante ${index + 1} de ${expense.description}`}
-                                    className="rounded bg-[#edf6e8] px-1.5 py-1 text-[9px] font-medium text-[#43752d]"
-                                >
-                                    {proof.type}
-                                </a>
-                            ))}
-                        </div>
-                    )}
-                </div>
-            </td>
-            <td role="cell" className={expenseCellClass}>
-                <ExpenseCellLabel>Lembrete</ExpenseCellLabel>
-                <button
-                    type="button"
-                    disabled={!canEditReminder && !expense.reminder}
-                    aria-label={
-                        expense.reminder
-                            ? `Visualizar lembrete de ${expense.description}`
-                            : `Adicionar lembrete para ${expense.description}`
-                    }
-                    onClick={onReminder}
-                    className={`${expenseActionClass} 2xl:mx-auto ${expense.reminder ? "border-primary text-primary" : expenseActionColor}`}
-                >
-                    <Bell size={15} />
-                </button>
-            </td>
-            <td role="cell" className={expenseCellClass}>
-                {expense.canEdit && (
-                    <>
-                        <ExpenseCellLabel>Ações</ExpenseCellLabel>
-                        <div className="flex flex-wrap gap-1.5 2xl:justify-center">
-                            <button
-                                type="button"
-                                aria-label={`Editar ${expense.description}`}
-                                onClick={() => onEdit(expense)}
-                                className={`${expenseActionClass} ${expenseActionColor}`}
-                            >
-                                <Pencil size={14} />
-                            </button>
-                            <button
-                                type="button"
-                                aria-label={`Excluir ${expense.description}`}
-                                onClick={() => onDelete(expense)}
-                                className={`${expenseActionClass} border-destructive/65 text-destructive enabled:hover:border-destructive`}
-                            >
-                                <Trash2 size={15} aria-hidden="true" />
-                            </button>
-                        </div>
-                    </>
-                )}
-            </td>
-        </tr>
-    );
-}
-
-function ExpenseModal({
-    mode,
-    expense,
-    form,
-    scope,
-    homes,
-    subgroups,
-    saving,
-    error,
-    proofUploading,
-    onProofUpload,
-    onChange,
-    onClose,
-    onDelete,
-    onSubmit,
-}: {
-    mode: "create" | "edit";
-    expense: Expense | null;
-    form: FormState;
-    scope: ExpenseScope;
-    homes: ExpenseHome[];
-    subgroups: ExpenseSubgroup[];
-    saving: boolean;
-    error: string;
-    proofUploading: boolean;
-    onProofUpload: (file: File) => void;
-    onChange: (form: FormState) => void;
-    onClose: () => void;
-    onDelete?: () => void;
-    onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-}) {
-    const proofInput = useRef<HTMLInputElement>(null);
-    const subgroup = subgroups.find((item) => item.id === form.subgroupId);
-    const subgroupMembers = subgroup?.memberDetails ?? [];
-    const allocationTotal = (form.allocations ?? []).reduce(
-        (sum, allocation) => sum + amountToCents(allocation.amount),
-        0
-    );
-    const allocationDifference = amountToCents(form.amount) - allocationTotal;
-    const editing = mode === "edit";
-    return (
-        <div
-            className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#17131a]/55 p-4"
-            onMouseDown={(event) => {
-                if (event.target === event.currentTarget) onClose();
-            }}
-        >
-            <section
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="expense-modal-title"
-                className="my-auto w-full max-w-[590px] rounded-2xl bg-[#fffaff] px-6 py-5 shadow-2xl sm:px-8"
-            >
-                <header className="mb-5 flex items-center justify-between border-b border-[#958e98] pb-2">
-                    <h2 id="expense-modal-title" className="text-xl font-semibold">
-                        {editing ? expense?.description : "Nova despesa"}
-                    </h2>
-                    <div className="flex items-center gap-2">
-                        {editing && (
-                            <button
-                                type="button"
-                                aria-label="Excluir despesa"
-                                onClick={onDelete}
-                                className="grid size-8 place-items-center rounded text-destructive transition-colors hover:bg-destructive/15"
-                            >
-                                <Trash2 size={18} aria-hidden="true" />
-                            </button>
-                        )}
-                        <button
-                            type="button"
-                            aria-label="Fechar"
-                            onClick={onClose}
-                            className="grid size-8 place-items-center rounded text-[#514c56] hover:bg-[#f1edf3]"
-                        >
-                            <X size={20} />
-                        </button>
-                    </div>
-                </header>
-
-                <form onSubmit={onSubmit} noValidate className="grid gap-4">
-                    {error && (
-                        <div
-                            role="alert"
-                            className="rounded-lg border border-red-200 bg-red-50 p-2.5 text-sm text-red-800"
-                        >
-                            {error}
-                        </div>
-                    )}
-                    {scope === "HOME" && homes.length > 1 && (
-                        <label className="grid max-w-[360px] gap-1.5 text-xs font-medium">
-                            Casa
-                            <SystemSelect
-                                required
-                                value={form.homeId ?? ""}
-                                onChange={(event) => {
-                                    const homeId = event.target.value;
-                                    const selectedSubgroup = subgroups.find(
-                                        (item) => item.id === form.subgroupId
-                                    );
-                                    onChange({
-                                        ...form,
-                                        homeId,
-                                        ...(selectedSubgroup?.homeId !== homeId
-                                            ? { subgroupId: "" }
-                                            : {}),
-                                    });
-                                }}
-                                className="h-10 rounded-md border border-[#cfc6d1] bg-white px-3 text-sm font-normal outline-none focus:border-[#65a34b] focus:ring-2 focus:ring-[#65a34b]/20"
-                            >
-                                {homes.map((home) => (
-                                    <option key={home.id} value={home.id}>
-                                        {home.name}
-                                    </option>
-                                ))}
-                            </SystemSelect>
-                        </label>
-                    )}
-                    <label className="grid gap-1.5 text-xs font-medium">
-                        <span>
-                            Descrição <span className="text-red-600">*</span>
-                        </span>
-                        <input
-                            autoFocus
-                            required
-                            maxLength={255}
-                            value={form.description}
-                            onChange={(event) =>
-                                onChange({ ...form, description: event.target.value })
-                            }
-                            placeholder="Digite o nome da despesa"
-                            aria-invalid={!!error && !form.description.trim()}
-                            className={`h-10 rounded-md border ${error && !form.description.trim() ? "border-red-500" : "border-[#cfc6d1]"} bg-white px-3 text-sm font-normal outline-none focus:border-[#65a34b] focus:ring-2 focus:ring-[#65a34b]/20`}
-                        />
-                    </label>
-
-                    <label className="grid max-w-[250px] gap-1.5 text-xs font-medium">
-                        <span>
-                            Valor total da despesa <span className="text-red-600">*</span>
-                        </span>
-                        <span
-                            className={`flex h-10 items-center rounded-md border ${error && (!form.amount || amountToCents(form.amount) <= 0) ? "border-red-500" : "border-[#cfc6d1]"} bg-white px-3 text-sm font-normal text-[#605a64]`}
-                        >
-                            R$
-                            <input
-                                required
-                                inputMode="decimal"
-                                value={form.amount}
-                                onChange={(event) =>
-                                    onChange({ ...form, amount: event.target.value })
-                                }
-                                placeholder="0,00"
-                                className="ml-2 min-w-0 flex-1 border-0 bg-transparent outline-none"
-                            />
-                        </span>
-                    </label>
-
-                    {scope === "HOME" && (
-                        <label className="grid max-w-[360px] gap-1.5 text-xs font-medium">
-                            Subgrupo / Categoria (opcional)
-                            <SystemSelect
-                                value={form.subgroupId ?? ""}
-                                onChange={(event) => {
-                                    const subgroupId = event.target.value;
-                                    const selectedSubgroup = subgroups.find(
-                                        (item) => item.id === subgroupId
-                                    );
-                                    onChange({
-                                        ...form,
-                                        subgroupId: subgroupId || null,
-                                        allocations: undefined,
-                                        ...(selectedSubgroup
-                                            ? { homeId: selectedSubgroup.homeId }
-                                            : {}),
-                                    });
-                                }}
-                                className="h-9 rounded-full border border-[#cfc6d1] bg-white px-3 text-xs font-normal outline-none focus:border-[#65a34b]"
-                            >
-                                <option value="">Sem subgrupo</option>
-                                {subgroups.map((item) => (
-                                    <option key={item.id} value={item.id}>
-                                        {item.name} · {item.homeName}
-                                    </option>
-                                ))}
-                            </SystemSelect>
-                            {subgroup && (
-                                <span className="font-normal text-[#716b74]">
-                                    Participantes: {subgroup.members.join(", ")}
-                                </span>
-                            )}
-                        </label>
-                    )}
-
-                    {scope === "HOME" && subgroup && subgroupMembers.length > 0 && (
-                        <section className="grid gap-3 rounded-xl border border-[#ded7e1] bg-white p-3">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div>
-                                    <h3 className="text-xs font-semibold">Divisão da despesa</h3>
-                                    <p className="mt-0.5 text-[10px] text-[#817b84]">
-                                        Ajuste quanto cada integrante deve pagar.
-                                    </p>
-                                </div>
-                                <SystemSelect
-                                    aria-label="Tipo de divisão"
-                                    value={form.allocations ? "CUSTOM" : "EQUAL"}
-                                    onChange={(event) =>
-                                        onChange({
-                                            ...form,
-                                            allocations:
-                                                event.target.value === "CUSTOM"
-                                                    ? equalAllocations(form.amount, subgroupMembers)
-                                                    : undefined,
-                                        })
-                                    }
-                                    className="h-9 rounded-md border border-[#cfc6d1] bg-white px-2 text-xs"
-                                >
-                                    <option value="EQUAL">Divisão igualitária</option>
-                                    <option value="CUSTOM">Personalizar valores</option>
-                                </SystemSelect>
-                            </div>
-                            {form.allocations && (
-                                <div className="grid gap-2">
-                                    {subgroupMembers.map((member) => {
-                                        const allocation = form.allocations?.find(
-                                            (item) => item.participationId === member.id
-                                        );
-                                        return (
-                                            <label
-                                                key={member.id}
-                                                className="flex items-center justify-between gap-3 rounded-lg border border-[#eee9f0] px-3 py-2 text-xs"
-                                            >
-                                                <span>{member.name}</span>
-                                                <span className="flex h-8 w-32 items-center rounded border border-[#cfc6d1] px-2 text-[#716b74]">
-                                                    R$
-                                                    <input
-                                                        aria-label={`Valor de ${member.name}`}
-                                                        inputMode="decimal"
-                                                        value={allocation?.amount ?? "0.00"}
-                                                        onChange={(event) =>
-                                                            onChange({
-                                                                ...form,
-                                                                allocations: subgroupMembers.map(
-                                                                    (item) => {
-                                                                        const current =
-                                                                            form.allocations?.find(
-                                                                                (value) =>
-                                                                                    value.participationId ===
-                                                                                    item.id
-                                                                            );
-                                                                        return {
-                                                                            participationId:
-                                                                                item.id,
-                                                                            amount:
-                                                                                item.id ===
-                                                                                member.id
-                                                                                    ? event.target
-                                                                                          .value
-                                                                                    : (current?.amount ??
-                                                                                      "0.00"),
-                                                                        };
-                                                                    }
-                                                                ),
-                                                            })
-                                                        }
-                                                        className="ml-1 min-w-0 flex-1 border-0 bg-transparent text-right outline-none"
-                                                    />
-                                                </span>
-                                            </label>
-                                        );
-                                    })}
-                                    <p
-                                        className={`text-right text-[11px] ${allocationDifference === 0 ? "text-[#43752d]" : "text-red-700"}`}
-                                    >
-                                        {allocationDifference === 0
-                                            ? "Divisão totalizada"
-                                            : `${allocationDifference > 0 ? "Falta dividir " : "Valor excedente "}${formatCurrency(Math.abs(allocationDifference) / 100)}`}
-                                    </p>
-                                </div>
-                            )}
-                        </section>
-                    )}
-
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <label className="grid gap-1.5 text-xs font-medium">
-                            <span>
-                                Data de vencimento <span className="text-red-600">*</span>
-                            </span>
-                            <span
-                                className={`flex h-10 items-center gap-2 rounded-md border ${error && (!form.date || !isValidDate(form.date)) ? "border-red-500" : "border-[#cfc6d1]"} bg-white px-2.5`}
-                            >
-                                <CalendarDays size={15} className="text-[#8d8690]" />
-                                <input
-                                    required
-                                    type="date"
-                                    value={form.date}
-                                    onChange={(event) =>
-                                        onChange({ ...form, date: event.target.value })
-                                    }
-                                    className="min-w-0 flex-1 bg-transparent text-xs font-normal outline-none"
-                                />
-                            </span>
-                        </label>
-                        <label className="grid gap-1.5 text-xs font-medium">
-                            Status do pagamento
-                            <SystemSelect
-                                required
-                                value={form.paymentStatus}
-                                onChange={(event) =>
-                                    onChange({
-                                        ...form,
-                                        paymentStatus: event.target
-                                            .value as FormState["paymentStatus"],
-                                    })
-                                }
-                                className="h-10 rounded-md border border-[#cfc6d1] bg-white px-3 text-xs font-normal outline-none focus:border-[#65a34b]"
-                            >
-                                <option value="PENDING">Pendente</option>
-                                <option value="PAID">Pago</option>
-                            </SystemSelect>
-                        </label>
-                    </div>
-                    {form.paymentStatus === "PAID" && (
-                        <label className="grid max-w-[260px] gap-1.5 text-xs font-medium">
-                            Data do pagamento
-                            <span className="flex h-10 items-center gap-2 rounded-md border border-[#cfc6d1] bg-white px-2.5">
-                                <CalendarDays size={15} className="text-[#8d8690]" />
-                                <input
-                                    required
-                                    type="date"
-                                    value={form.paymentDate ?? ""}
-                                    onChange={(event) =>
-                                        onChange({ ...form, paymentDate: event.target.value })
-                                    }
-                                    className="min-w-0 flex-1 bg-transparent text-xs font-normal outline-none"
-                                />
-                            </span>
-                        </label>
-                    )}
-                    <section className="grid gap-1.5 text-xs font-medium">
-                        <span>Comprovante</span>
-                        <input
-                            ref={proofInput}
-                            type="file"
-                            accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
-                            className="sr-only"
-                            aria-label={`Selecionar comprovante para ${expense?.description ?? form.description}`}
-                            disabled={!editing || proofUploading}
-                            onChange={(event) => {
-                                const file = event.target.files?.[0];
-                                if (file) onProofUpload(file);
-                                event.target.value = "";
-                            }}
-                        />
-                        <div className="flex min-h-[58px] items-center gap-3 rounded-md border border-[#cfc6d1] bg-white px-3 py-2">
-                            <button
-                                type="button"
-                                aria-label="Anexar comprovante à despesa"
-                                disabled={!editing || proofUploading}
-                                onClick={() => proofInput.current?.click()}
-                                className="grid size-8 shrink-0 place-items-center rounded text-[#aaa4ad] hover:bg-[#f3eff5] disabled:cursor-not-allowed disabled:opacity-60"
-                            >
-                                <Paperclip size={22} />
-                            </button>
-                            <div className="min-w-0 flex-1">
-                                {!expense?.proofs?.length ? (
-                                    <p className="text-center text-[11px] text-[#625c66]">
-                                        {proofUploading
-                                            ? "Enviando comprovante…"
-                                            : editing
-                                              ? "Sem documento anexado · clique no clipe para anexar"
-                                              : "Salve a despesa para anexar um comprovante"}
-                                    </p>
-                                ) : (
-                                    <div className="flex flex-wrap gap-2">
-                                        {expense.proofs.map((proof, index) => (
-                                            <a
-                                                key={proof.id}
-                                                href={proof.url}
-                                                target="_blank"
-                                                rel="noreferrer"
-                                                className="max-w-full truncate rounded bg-[#edf6e8] px-2 py-1 text-[10px] font-medium text-[#43752d]"
-                                            >
-                                                Comprovante {index + 1} · {proof.type}
-                                            </a>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                        <p className="text-[10px] font-normal text-[#817b84]">
-                            PDF, JPG, PNG ou WEBP · máximo 10 MB
-                        </p>
-                    </section>
-                    <footer className="mt-1 flex flex-wrap justify-end gap-2">
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="h-9 rounded-md border border-[#cfc6d1] px-4 text-xs font-medium hover:bg-[#f3eff5]"
-                        >
-                            Cancelar
-                        </button>
-                        <button
-                            type="submit"
-                            disabled={saving}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#70c34c] px-5 text-xs font-semibold text-white hover:bg-[#5eac3c] disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                            <Check size={14} />{" "}
-                            {saving ? "Salvando…" : editing ? "Salvar alterações" : "Criar despesa"}
-                        </button>
-                    </footer>
-                </form>
-            </section>
-        </div>
-    );
-}
-
-function DeleteExpenseDialog({
-    expense,
-    deleting,
-    onCancel,
-    onConfirm,
-}: {
-    expense: Expense;
-    deleting: boolean;
-    onCancel: () => void;
-    onConfirm: () => void;
-}) {
-    return (
-        <div
-            className="fixed inset-0 z-[60] grid place-items-center bg-[#17131a]/55 p-4"
-            onMouseDown={(event) => {
-                if (event.target === event.currentTarget) onCancel();
-            }}
-        >
-            <section
-                role="alertdialog"
-                aria-modal="true"
-                aria-labelledby="delete-expense-title"
-                className="w-full max-w-[410px] rounded-2xl bg-[#fffaff] p-6 shadow-2xl"
-            >
-                <div className="mb-4 flex items-start justify-between">
-                    <div className="grid size-10 place-items-center rounded-full bg-red-100 text-red-700">
-                        <Trash2 size={19} />
-                    </div>
-                    <button
-                        type="button"
-                        aria-label="Fechar"
-                        onClick={onCancel}
-                        className="grid size-8 place-items-center rounded text-[#514c56] hover:bg-[#f1edf3]"
-                    >
-                        <X size={18} />
-                    </button>
-                </div>
-                <h2 id="delete-expense-title" className="text-lg font-semibold">
-                    Excluir despesa?
-                </h2>
-                <p className="mt-2 text-sm text-[#716b74]">
-                    “{expense.description}” deixará de aparecer na lista financeira. O registro será
-                    mantido como cancelado para preservar o histórico.
-                </p>
-                <div className="mt-6 flex justify-end gap-2">
-                    <button
-                        type="button"
-                        onClick={onCancel}
-                        disabled={deleting}
-                        className="h-9 rounded-md border border-[#cfc6d1] px-4 text-xs font-medium hover:bg-[#f3eff5]"
-                    >
-                        Cancelar
-                    </button>
-                    <button
-                        type="button"
-                        onClick={onConfirm}
-                        disabled={deleting}
-                        className="h-9 rounded-md bg-red-600 px-4 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
-                    >
-                        {deleting ? "Excluindo…" : "Excluir despesa"}
-                    </button>
-                </div>
-            </section>
         </div>
     );
 }

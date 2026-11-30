@@ -127,6 +127,116 @@
     --sidebar-ring: oklch(0.556 0 0);
 }
 
+.print-report-brand {
+    display: none;
+}
+
+.print-report-context {
+    display: none;
+}
+
+@media print {
+    @page {
+        size: A4 portrait;
+        margin: 22mm 12mm 16mm;
+    }
+
+    body * {
+        visibility: hidden !important;
+    }
+
+    .print-report,
+    .print-report * {
+        visibility: visible !important;
+        color: #29252d !important;
+        box-shadow: none !important;
+        text-shadow: none !important;
+    }
+
+    .print-report {
+        position: absolute !important;
+        inset: 0 auto auto 0 !important;
+        width: 100% !important;
+        max-width: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        color: #29252d !important;
+        font-size: 10pt !important;
+        line-height: 1.45 !important;
+    }
+
+    .print-report-brand {
+        position: fixed;
+        z-index: 10;
+        top: -17mm;
+        left: 0;
+        display: flex;
+        width: 100%;
+        height: 12mm;
+        align-items: center;
+        gap: 7px;
+        border-bottom: 1px solid #ded6e2;
+        background: #fff !important;
+        color: #29252d !important;
+    }
+
+    .print-report-context {
+        display: block;
+        margin: 0 0 10pt;
+        padding: 6pt 8pt;
+        border: 1px solid #ded6e2;
+        border-radius: 5px;
+        color: #625c66 !important;
+        font-size: 8.5pt;
+    }
+
+    .print-report-mark {
+        display: grid;
+        width: 26px;
+        height: 26px;
+        place-items: center;
+        border-radius: 7px;
+        background: #edf3e9 !important;
+        color: #4e812f !important;
+    }
+
+    .print-report-name {
+        color: #29252d !important;
+        font-size: 13pt;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+    }
+
+    .print-report-label {
+        margin-left: auto;
+        color: #706a74 !important;
+        font-size: 9pt;
+    }
+
+    .print-report [data-print-hide] {
+        display: none !important;
+    }
+
+    .print-report section,
+    .print-report article,
+    .print-report li {
+        break-inside: avoid;
+        border-color: #ded6e2 !important;
+    }
+
+    .print-report h1,
+    .print-report h2,
+    .print-report h3 {
+        break-after: avoid;
+        color: #29252d !important;
+    }
+
+    .print-report [role="img"] {
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+}
+
 html.dark body {
     background-color: var(--background);
     color: var(--foreground);

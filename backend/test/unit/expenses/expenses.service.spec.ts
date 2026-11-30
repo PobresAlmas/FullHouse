@@ -292,6 +292,7 @@ describe("ExpensesService CRUD", () => {
                 reminder: null,
                 proofs: [],
                 allocations: [],
+                recurrence: null,
                 paymentStatus: "PENDING",
             },
         ]);

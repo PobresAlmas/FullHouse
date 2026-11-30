@@ -69,4 +69,17 @@ export class HouseRulesRepository {
             },
         });
     }
+
+    revoke(residenceId: string, ruleId: string) {
+        return this.prisma.regra_convivencia.updateMany({
+            where: {
+                id: ruleId,
+                casa_id: residenceId,
+                escopo: "CASA",
+                subgrupo_id: null,
+                status: "VIGENTE",
+            },
+            data: { status: "REVOGADA" },
+        });
+    }
 }

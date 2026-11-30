@@ -2,13 +2,14 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
-import { BookOpenCheck, Pencil, Plus, ScrollText } from "lucide-react";
+import { BookOpenCheck, Pencil, Plus, ScrollText, Trash2 } from "lucide-react";
 import { AppPageHeader } from "@/components/layout/AppPageHeader";
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import {
     createHouseRule,
+    deleteHouseRule,
     getHouseRules,
     updateHouseRule,
     type HouseRule,
@@ -30,6 +31,7 @@ export default function HouseRulesPage() {
     const [formError, setFormError] = useState("");
     const [validationSubmitted, setValidationSubmitted] = useState(false);
     const [busy, setBusy] = useState(false);
+    const [deletingRuleId, setDeletingRuleId] = useState<string | null>(null);
     const activeResidence = residences.find((item) => item.id === residenceId);
     const canManageRules =
         activeResidence?.membership?.role === "LIDER" ||
@@ -115,6 +117,25 @@ export default function HouseRulesPage() {
             setFormError("Não foi possível salvar a regra. Verifique os dados e tente novamente.");
         } finally {
             setBusy(false);
+        }
+    }
+
+    async function removeRule(rule: HouseRule) {
+        if (!canManageRules || !residenceId || deletingRuleId) return;
+        const confirmed = window.confirm(
+            `Excluir o combinado “${rule.title}”? Ele deixará de aparecer para os moradores.`
+        );
+        if (!confirmed) return;
+        setDeletingRuleId(rule.id);
+        setError("");
+        try {
+            await deleteHouseRule(residenceId, rule.id);
+            setRules((current) => current.filter((item) => item.id !== rule.id));
+            if (editing?.id === rule.id) clearForm();
+        } catch {
+            setError("Não foi possível excluir a regra. Tente novamente.");
+        } finally {
+            setDeletingRuleId(null);
         }
     }
 
@@ -276,16 +297,33 @@ export default function HouseRulesPage() {
                                             {rule.title}
                                         </h3>
                                         {canManageRules && (
-                                            <Button
-                                                type="button"
-                                                onClick={() => startEdit(rule)}
-                                                variant="outline"
-                                                size="sm"
-                                                className="gap-1.5"
-                                            >
-                                                <Pencil size={14} />
-                                                Editar
-                                            </Button>
+                                            <div className="flex shrink-0 items-center gap-2">
+                                                <Button
+                                                    type="button"
+                                                    onClick={() => startEdit(rule)}
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="gap-1.5"
+                                                    disabled={Boolean(deletingRuleId)}
+                                                >
+                                                    <Pencil size={14} />
+                                                    Editar
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    onClick={() => void removeRule(rule)}
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="gap-1.5 border-red-200 text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800"
+                                                    disabled={busy || Boolean(deletingRuleId)}
+                                                    aria-label={`Excluir regra ${rule.title}`}
+                                                >
+                                                    <Trash2 size={14} />
+                                                    {deletingRuleId === rule.id
+                                                        ? "Excluindo…"
+                                                        : "Excluir"}
+                                                </Button>
+                                            </div>
                                         )}
                                     </div>
                                     <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-[#514b56]">

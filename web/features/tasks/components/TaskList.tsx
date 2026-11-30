@@ -146,6 +146,9 @@ export function TaskRow({
                             {periodicityLabels[task.periodicity]}
                         </span>
                     )}
+                    {task.repeats && task.recurrenceEndAt && (
+                        <span>Até {formatDate(task.recurrenceEndAt, { dateStyle: "short" })}</span>
+                    )}
                     {task.reminderAt && (
                         <span className="inline-flex items-center gap-1">
                             <Bell size={10} />

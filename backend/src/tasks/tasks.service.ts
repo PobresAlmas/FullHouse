@@ -18,6 +18,28 @@ import {
     planTaskCompletion,
 } from "./task-completion.js";
 
+type TaskRecurrenceRule = { repeats?: boolean; endAt?: string | null };
+
+function validateRecurrenceEndAt(
+    repeats: boolean,
+    dueAt: string | Date,
+    recurrenceEndAt: string | null | undefined
+) {
+    if (recurrenceEndAt == null) return;
+    if (!repeats) {
+        throw new BadRequestException(
+            "A data final só pode ser informada para tarefas recorrentes."
+        );
+    }
+    const dueDate = dueAt instanceof Date ? dueAt : new Date(dueAt);
+    const endDate = new Date(recurrenceEndAt);
+    if (!Number.isFinite(endDate.getTime()) || endDate.getTime() < dueDate.getTime()) {
+        throw new BadRequestException(
+            "A data final da repetição deve ser igual ou posterior ao primeiro vencimento."
+        );
+    }
+}
+
 @Injectable()
 export class TasksService {
     constructor(
@@ -60,6 +82,7 @@ export class TasksService {
         ) {
             throw new BadRequestException("Selecione uma frequência para a repetição.");
         }
+        validateRecurrenceEndAt(data.repeats ?? false, data.dueAt, data.recurrenceEndAt);
         const taskId = await this.repository.createPersonal(userId, data);
         return this.findPersonalOne(taskId, userId);
     }
@@ -79,15 +102,22 @@ export class TasksService {
                 "Não é possível editar uma tarefa concluída ou cancelada."
             );
         }
-        const repeats =
-            data.repeats ??
-            (existing.definicao_tarefa.regra_recorrencia as { repeats?: boolean } | null)
-                ?.repeats ??
-            false;
+        const recurrence = existing.definicao_tarefa.regra_recorrencia as TaskRecurrenceRule | null;
+        const repeats = data.repeats ?? recurrence?.repeats ?? false;
         const periodicity = data.periodicity ?? existing.definicao_tarefa.periodicidade;
         if (repeats && periodicity === TaskPeriodicity.PERSONALIZADA) {
             throw new BadRequestException("Selecione uma frequência para a repetição.");
         }
+        const effectiveDueAt = data.dueAt ?? existing.prazo_limite ?? existing.data_prevista;
+        const effectiveEndAt = repeats
+            ? data.recurrenceEndAt !== undefined
+                ? data.recurrenceEndAt
+                : (recurrence?.endAt ?? null)
+            : null;
+        if (data.recurrenceEndAt != null && !repeats && data.repeats !== false) {
+            validateRecurrenceEndAt(repeats, effectiveDueAt, data.recurrenceEndAt);
+        }
+        validateRecurrenceEndAt(repeats, effectiveDueAt, effectiveEndAt);
         await this.repository.updatePersonal(taskId, existing, data, userId);
         return this.findPersonalOne(taskId, userId);
     }
@@ -98,11 +128,17 @@ export class TasksService {
         if (task.status === "CONCLUIDA" || task.status === "CANCELADA") {
             throw new BadRequestException("Esta tarefa não pode ser concluída novamente.");
         }
-        const recurrence = task.definicao_tarefa.regra_recorrencia as { repeats?: boolean } | null;
+        const recurrence = task.definicao_tarefa.regra_recorrencia as TaskRecurrenceRule | null;
         const dueAt = task.prazo_limite ?? task.data_prevista;
-        const nextDueAt = recurrence?.repeats
+        const recurrenceEndAt = recurrence?.endAt ? new Date(recurrence.endAt) : null;
+        const proposedNextDueAt = recurrence?.repeats
             ? getNextOccurrenceDate(dueAt, task.definicao_tarefa.periodicidade)
             : null;
+        const nextDueAt =
+            proposedNextDueAt &&
+            (!recurrenceEndAt || proposedNextDueAt.getTime() <= recurrenceEndAt.getTime())
+                ? proposedNextDueAt
+                : null;
         const reminderLead = getReminderLeadMinutes(dueAt, task.lembrete[0]?.lembrar_em);
         await this.repository.completePersonal(
             taskId,
@@ -159,6 +195,7 @@ export class TasksService {
         if (repeats && (!data.periodicity || data.periodicity === TaskPeriodicity.PERSONALIZADA)) {
             throw new BadRequestException("Selecione uma frequência para a repetição.");
         }
+        validateRecurrenceEndAt(repeats, data.dueAt, data.recurrenceEndAt);
         const mayAssignOthers = membership.canEditContent ?? true;
         const rotationIds = data.assigneeIds ?? [];
         const assignmentType = data.assignmentType ?? TaskAssignmentType.FIXA;
@@ -222,14 +259,23 @@ export class TasksService {
             );
         }
 
-        const currentRecurrence = existing.definicao_tarefa.regra_recorrencia as {
-            repeats?: boolean;
-        } | null;
+        const currentRecurrence = existing.definicao_tarefa
+            .regra_recorrencia as TaskRecurrenceRule | null;
         const willRepeat = data.repeats ?? currentRecurrence?.repeats ?? false;
         const frequency = data.periodicity ?? existing.definicao_tarefa.periodicidade;
         if (willRepeat && frequency === TaskPeriodicity.PERSONALIZADA) {
             throw new BadRequestException("Selecione uma frequência para a repetição.");
         }
+        const effectiveDueAt = data.dueAt ?? existing.prazo_limite ?? existing.data_prevista;
+        const effectiveEndAt = willRepeat
+            ? data.recurrenceEndAt !== undefined
+                ? data.recurrenceEndAt
+                : (currentRecurrence?.endAt ?? null)
+            : null;
+        if (data.recurrenceEndAt != null && !willRepeat && data.repeats !== false) {
+            validateRecurrenceEndAt(willRepeat, effectiveDueAt, data.recurrenceEndAt);
+        }
+        validateRecurrenceEndAt(willRepeat, effectiveDueAt, effectiveEndAt);
 
         const assignmentType = data.assignmentType ?? existing.definicao_tarefa.tipo_atribuicao;
         const fallbackAssigneeId =
@@ -327,13 +373,12 @@ export class TasksService {
                 "Somente o responsável, um líder ou um administrador pode concluir esta tarefa."
             );
         }
-        const recurrence = task.definicao_tarefa.regra_recorrencia as {
-            repeats?: boolean;
-        } | null;
+        const recurrence = task.definicao_tarefa.regra_recorrencia as TaskRecurrenceRule | null;
         const plan = planTaskCompletion({
             completedAt: new Date(),
             dueAt: task.prazo_limite ?? task.data_prevista,
             repeats: recurrence?.repeats ?? false,
+            recurrenceEndAt: recurrence?.endAt ? new Date(recurrence.endAt) : null,
             periodicity: task.definicao_tarefa.periodicidade,
             assignmentType: task.definicao_tarefa.tipo_atribuicao,
             rotation: task.definicao_tarefa.fila_rodizio.map((entry) => ({
@@ -406,7 +451,7 @@ export class TasksService {
             task.participacao_instancia_tarefa_responsavel_participacao_idToparticipacao;
         const assigneeId = memberAssignee?.id ?? task.usuario?.id;
         const assigneeUser = memberAssignee?.usuario ?? task.usuario;
-        const recurrence = task.definicao_tarefa.regra_recorrencia as { repeats?: boolean } | null;
+        const recurrence = task.definicao_tarefa.regra_recorrencia as TaskRecurrenceRule | null;
         const reminder = task.lembrete[0] ?? null;
 
         return {
@@ -434,6 +479,7 @@ export class TasksService {
             dueAt: dueAt.toISOString(),
             periodicity: task.definicao_tarefa.periodicidade,
             repeats: recurrence?.repeats ?? false,
+            recurrenceEndAt: recurrence?.endAt ?? null,
             reminderAt: reminder?.lembrar_em.toISOString() ?? null,
             status: isOverdue ? "ATRASADA" : task.status,
             completedAt: task.concluida_em?.toISOString() ?? null,

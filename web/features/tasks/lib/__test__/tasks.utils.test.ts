@@ -30,6 +30,7 @@ const task: Task = {
     dueAt: "2026-12-10T18:00:00.000Z",
     periodicity: "SEMANAL",
     repeats: true,
+    recurrenceEndAt: "2026-12-12T02:59:59.999Z",
     reminderAt: "2026-12-10T17:30:00.000Z",
     status: "PENDENTE",
     completedAt: null,
@@ -54,6 +55,7 @@ function overdueTask(id: string, daysAgo: number): Task {
         dueAt: dueAt.toISOString(),
         periodicity: "SEMANAL",
         repeats: false,
+        recurrenceEndAt: null,
         reminderAt: null,
         status: "ATRASADA",
         completedAt: null,
@@ -79,6 +81,7 @@ describe("task utilities", () => {
             title: "",
             assignmentType: "FIXA",
             repeats: false,
+            recurrenceEndAt: "",
             hasReminder: true,
             reminderMinutesBefore: "30",
         });
@@ -130,6 +133,7 @@ describe("task utilities", () => {
             assigneeIds: ["member-1", "member-2"],
             dueAt: "2026-12-10T18:00",
             repeats: true,
+            recurrenceEndAt: "2026-12-12",
             hasReminder: true,
             reminderMinutesBefore: "15",
         };
@@ -143,13 +147,19 @@ describe("task utilities", () => {
             color: "#4f7f63",
             dueAt: new Date(form.dueAt).toISOString(),
             repeats: true,
+            recurrenceEndAt: new Date(2026, 11, 12, 23, 59, 59, 999).toISOString(),
             periodicity: "SEMANAL",
             reminderMinutesBefore: 15,
         });
 
         expect(
             toTaskInput({ ...form, assignmentType: "FIXA", repeats: false, hasReminder: false })
-        ).toMatchObject({ assigneeIds: [], reminderMinutesBefore: null, repeats: false });
+        ).toMatchObject({
+            assigneeIds: [],
+            reminderMinutesBefore: null,
+            repeats: false,
+            recurrenceEndAt: null,
+        });
         expect(
             toTaskInput({ ...form, assignmentType: "FIXA", repeats: false, hasReminder: false })
         ).not.toHaveProperty("periodicity");

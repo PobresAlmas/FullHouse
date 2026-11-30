@@ -34,6 +34,7 @@ export interface Task {
     dueAt: string;
     periodicity: TaskPeriodicity;
     repeats: boolean;
+    recurrenceEndAt: string | null;
     reminderAt: string | null;
     status: TaskStatus;
     completedAt: string | null;
@@ -50,6 +51,7 @@ export interface TaskInput {
     visibility?: TaskVisibility;
     dueAt: string;
     repeats?: boolean;
+    recurrenceEndAt?: string | null;
     periodicity?: TaskPeriodicity;
     reminderMinutesBefore?: number | null;
 }

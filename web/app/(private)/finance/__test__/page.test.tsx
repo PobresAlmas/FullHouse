@@ -10,6 +10,8 @@ import {
     getExpenseHomeMembers,
     getExpenses,
     updateExpense,
+    updateExpenseRecurrence,
+    endExpenseRecurrence,
 } from "@/features/expenses/api/expenses.api";
 import type { Expense } from "@/features/expenses/api/expenses.api";
 import FinancePage from "../page";
@@ -26,6 +28,8 @@ vi.mock("@/features/expenses/api/expenses.api", () => ({
     getExpenseHomeMembers: vi.fn(),
     getExpenses: vi.fn(),
     updateExpense: vi.fn(),
+    updateExpenseRecurrence: vi.fn(),
+    endExpenseRecurrence: vi.fn(),
 }));
 
 vi.mock("@/features/auth/hooks/useAuth", () => ({
@@ -83,6 +87,7 @@ describe("FinancePage expense CRUD", () => {
         ]);
         vi.mocked(getExpenses).mockResolvedValue([]);
         vi.mocked(deleteExpense).mockResolvedValue(undefined);
+        vi.mocked(endExpenseRecurrence).mockResolvedValue(undefined);
         vi.mocked(getResidencePreferences).mockResolvedValue({
             notifications: {
                 newTasks: true,
@@ -176,6 +181,7 @@ describe("FinancePage expense CRUD", () => {
                 scope: "HOME",
                 paymentStatus: "PENDING",
                 paymentDate: null,
+                recurrence: null,
             })
         );
         expect(await screen.findByRole("row", { name: /Internet/ })).toBeInTheDocument();
@@ -187,6 +193,82 @@ describe("FinancePage expense CRUD", () => {
         expect(screen.getByRole("link", { name: "Insights" })).toHaveAttribute(
             "href",
             insightsLink.getAttribute("href")
+        );
+    }, 15000);
+
+    it("creates a monthly expense recurrence with an inclusive end date", async () => {
+        const user = userEvent.setup();
+        vi.mocked(createExpense).mockResolvedValue(expense);
+        render(<FinancePage />);
+
+        await screen.findByText("Nenhuma despesa cadastrada");
+        await user.click(screen.getAllByRole("button", { name: /adicionar despesa/i })[0]);
+        await user.type(screen.getByLabelText(/Descrição/i), "Internet");
+        await user.type(screen.getByLabelText(/valor total da despesa/i), "120,00");
+        fireEvent.change(screen.getByLabelText(/data de vencimento/i), {
+            target: { value: "2026-10-12" },
+        });
+        await selectSystemOption(
+            user,
+            screen.getByRole("combobox", { name: "Repetição" }),
+            "Mensalmente"
+        );
+        expect(screen.getByRole("combobox", { name: "Repetição" })).toHaveTextContent(
+            "Mensalmente"
+        );
+        fireEvent.change(screen.getByLabelText("Repetir até (opcional)"), {
+            target: { value: "2027-10-12" },
+        });
+        await user.click(screen.getByRole("button", { name: "Criar despesa" }));
+
+        await waitFor(() =>
+            expect(createExpense).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    recurrence: { frequency: "MONTHLY", endDate: "2027-10-12" },
+                })
+            )
+        );
+    }, 15000);
+
+    it("lets an authorized resident update future recurrence settings", async () => {
+        const user = userEvent.setup();
+        const recurring = {
+            ...expense,
+            recurrence: {
+                id: "series-1",
+                frequency: "MONTHLY" as const,
+                startDate: "2026-10-12",
+                endDate: null,
+                occurrenceDate: "2026-10-12",
+                status: "ACTIVE" as const,
+                manuallyEnded: false,
+                canManage: true,
+                description: "Internet",
+                amount: "120.00",
+                allocationStrategy: "IGUALITARIO" as const,
+            },
+        };
+        vi.mocked(getExpenses).mockResolvedValue([recurring]);
+        vi.mocked(updateExpenseRecurrence).mockResolvedValue({
+            ...recurring.recurrence,
+            endDate: "2027-10-12",
+        });
+        render(<FinancePage />);
+
+        await screen.findByRole("row", { name: /Internet/ });
+        await user.click(screen.getByRole("button", { name: "Gerenciar repetição de Internet" }));
+        fireEvent.change(screen.getByLabelText("Repetir até (opcional)"), {
+            target: { value: "2027-10-12" },
+        });
+        await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+
+        await waitFor(() =>
+            expect(updateExpenseRecurrence).toHaveBeenCalledWith("series-1", {
+                description: "Internet",
+                amount: "120.00",
+                endDate: "2027-10-12",
+                allocations: null,
+            })
         );
     }, 15000);
 

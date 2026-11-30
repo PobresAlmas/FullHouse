@@ -4,19 +4,12 @@ import { SystemSelect } from "@/components/ui/system-select";
 import { UserAvatar } from "@/components/ui/user-avatar";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { TaskModal } from "./TasksPageModal";
+import { TaskCalendar } from "./TasksCalendar";
+import { ExchangeRequests } from "./TasksExchangeRequests";
+import { periodicityLabels, tagColors, tagDotColors, type TaskFormState } from "./task-form";
 import type { FormEvent } from "react";
-import {
-    Bell,
-    CalendarDays,
-    Check,
-    ChevronLeft,
-    ChevronRight,
-    Clock3,
-    Plus,
-    Repeat2,
-    Trash2,
-    X,
-} from "lucide-react";
+import { Bell, CalendarDays, Clock3, Plus, Repeat2, Trash2, X } from "lucide-react";
 import {
     completePersonalTask,
     completeTask,
@@ -42,10 +35,8 @@ import { AppPageHeader } from "@/components/layout/AppPageHeader";
 import { ResidenceScopeControl } from "@/components/layout/ResidenceScopeControl";
 import type {
     Task,
-    TaskAssignmentType,
     TaskInput,
     TaskMember,
-    TaskPeriodicity,
     TaskResidence,
     TaskExchangeRequest,
 } from "@/features/tasks/api/tasks.api";
@@ -53,23 +44,13 @@ import {
     canCreateOrEditResidenceContent,
     isResidenceManager,
 } from "@/features/residences/permissions";
-import { groupTasksByDate } from "../lib/tasks.utils";
+import {
+    groupTasksByDate,
+    localDateForInstant,
+    recurrenceEndAtToIso,
+    recurrenceEndDateError,
+} from "../lib/tasks.utils";
 
-type TaskFormState = {
-    title: string;
-    description: string;
-    tags: string[];
-    assigneeId: string;
-    assignmentType: TaskAssignmentType;
-    assigneeIds: string[];
-    color: string;
-    dueAt: string;
-    repeats: boolean;
-    periodicity: TaskPeriodicity;
-    hasReminder: boolean;
-    reminderMinutesBefore: string;
-    visibility: "PUBLICA" | "PRIVADA";
-};
 type TaskTab = "all" | "overdue" | "pending" | "completed";
 
 const initialForm: TaskFormState = {
@@ -82,37 +63,12 @@ const initialForm: TaskFormState = {
     color: "#4f7f63",
     dueAt: "",
     repeats: false,
+    recurrenceEndAt: "",
     periodicity: "SEMANAL",
     hasReminder: true,
     reminderMinutesBefore: "30",
     visibility: "PUBLICA",
 };
-const periodicityLabels: Record<TaskPeriodicity, string> = {
-    DIARIA: "Diariamente",
-    SEMANAL: "Semanalmente",
-    QUINZENAL: "A cada duas semanas",
-    MENSAL: "Mensalmente",
-    PERSONALIZADA: "Personalizada",
-};
-const tagColors = [
-    "bg-violet-100 text-violet-700",
-    "bg-pink-100 text-pink-700",
-    "bg-amber-100 text-amber-800",
-    "bg-emerald-100 text-emerald-700",
-    "bg-sky-100 text-sky-700",
-    "bg-yellow-100 text-yellow-800",
-];
-const tagDotColors = [
-    "bg-violet-500",
-    "bg-pink-500",
-    "bg-amber-500",
-    "bg-emerald-500",
-    "bg-sky-500",
-    "bg-yellow-500",
-];
-const inputClass =
-    "w-full rounded-lg border border-[#d3cbd7] bg-white px-3 py-2.5 text-sm outline-none transition focus:border-[#4f7f63] focus:ring-2 focus:ring-[#4f7f63]/15";
-
 function getErrorMessage(error: unknown) {
     if (typeof error === "object" && error !== null && "response" in error) {
         const response = (error as { response?: { data?: { message?: unknown } } }).response;
@@ -154,6 +110,7 @@ function taskToForm(task: Task): TaskFormState {
         color: task.color ?? "#4f7f63",
         dueAt: toDateTimeLocal(task.dueAt),
         repeats: task.repeats,
+        recurrenceEndAt: task.recurrenceEndAt ? localDateForInstant(task.recurrenceEndAt) : "",
         periodicity: task.periodicity,
         hasReminder: task.reminderAt !== null,
         reminderMinutesBefore: task.reminderAt
@@ -180,6 +137,10 @@ function toTaskInput(form: TaskFormState): TaskInput {
         visibility: form.visibility,
         dueAt: new Date(form.dueAt).toISOString(),
         repeats: form.repeats,
+        recurrenceEndAt:
+            form.repeats && form.recurrenceEndAt
+                ? recurrenceEndAtToIso(form.recurrenceEndAt)
+                : null,
         ...(form.repeats ? { periodicity: form.periodicity } : {}),
         reminderMinutesBefore: form.hasReminder ? Number(form.reminderMinutesBefore || 0) : null,
     };
@@ -421,6 +382,7 @@ export default function TasksPage({ initialScope }: { initialScope?: "personal" 
         setShowForm(true);
     }
     function updateForm<K extends keyof TaskFormState>(key: K, value: TaskFormState[K]) {
+        if (key === "dueAt" || key === "recurrenceEndAt" || key === "repeats") setError("");
         setForm((current) =>
             key === "visibility" && value === "PRIVADA" && scope === "home"
                 ? {
@@ -436,6 +398,13 @@ export default function TasksPage({ initialScope }: { initialScope?: "personal" 
 
     async function submitTask(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
+        const recurrenceError = form.repeats
+            ? recurrenceEndDateError(form.dueAt, form.recurrenceEndAt)
+            : "";
+        if (recurrenceError) {
+            setError(recurrenceError);
+            return;
+        }
         const isHomeTask = editingTask ? !isPersonalTask(editingTask) : scope === "home";
         if (
             isHomeTask &&
@@ -786,7 +755,7 @@ export default function TasksPage({ initialScope }: { initialScope?: "personal" 
                         </section>
 
                         <aside className="grid content-start gap-3">
-                            <CalendarWidget
+                            <TaskCalendar
                                 month={month}
                                 tasks={contextualTasks}
                                 selectedDate={selectedDate}
@@ -1141,6 +1110,9 @@ function TaskRow({
                             {periodicityLabels[task.periodicity]}
                         </span>
                     )}
+                    {task.repeats && task.recurrenceEndAt && (
+                        <span>Até {formatDate(task.recurrenceEndAt, { dateStyle: "short" })}</span>
+                    )}
                     {task.reminderAt && (
                         <span className="inline-flex items-center gap-1">
                             <Bell size={10} />
@@ -1340,781 +1312,5 @@ function TaskRow({
                 </div>
             )}
         </article>
-    );
-}
-
-function CalendarWidget({
-    month,
-    tasks,
-    selectedDate,
-    onMonthChange,
-    onDateChange,
-    myMemberId,
-    personalContext,
-}: {
-    month: Date;
-    tasks: Task[];
-    selectedDate: string;
-    onMonthChange: (month: Date) => void;
-    onDateChange: (date: string) => void;
-    myMemberId: string;
-    personalContext: boolean;
-}) {
-    const [view, setView] = useState<"day" | "week" | "month">("month");
-    const anchor = selectedDate ? new Date(`${selectedDate}T12:00:00`) : new Date(month);
-    const firstDay = new Date(month.getFullYear(), month.getMonth(), 1);
-    const gridStart = new Date(month.getFullYear(), month.getMonth(), 1 - firstDay.getDay());
-    const monthDays = Array.from({ length: 42 }, (_, index) => {
-        const day = new Date(gridStart);
-        day.setDate(gridStart.getDate() + index);
-        return day;
-    });
-    const weekStart = new Date(anchor);
-    weekStart.setDate(anchor.getDate() - anchor.getDay());
-    const weekDays = Array.from({ length: 7 }, (_, index) => {
-        const day = new Date(weekStart);
-        day.setDate(weekStart.getDate() + index);
-        return day;
-    });
-    const days = view === "month" ? monthDays : view === "week" ? weekDays : [anchor];
-    const taskMap = new Map<string, Task[]>();
-    tasks.forEach((task) => {
-        const key = taskDateKey(task);
-        taskMap.set(key, [...(taskMap.get(key) ?? []), task]);
-    });
-    const monthLabel = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(
-        month
-    );
-    const detailKey = selectedDate || localDateKey(anchor);
-    const dayTasks = taskMap.get(detailKey) ?? [];
-    const move = (direction: number) => {
-        if (view === "month") {
-            onMonthChange(new Date(month.getFullYear(), month.getMonth() + direction, 1));
-            return;
-        }
-        const date = new Date(anchor);
-        date.setDate(date.getDate() + direction * (view === "week" ? 7 : 1));
-        const key = localDateKey(date);
-        onDateChange(key);
-        onMonthChange(new Date(date.getFullYear(), date.getMonth(), 1));
-    };
-    return (
-        <section className="rounded-xl border border-[#d6cdd9] bg-[#fffaff] p-4">
-            <div className="mb-3 flex items-center justify-between">
-                <button
-                    type="button"
-                    aria-label="Período anterior"
-                    onClick={() => move(-1)}
-                    className="grid size-7 place-items-center rounded-lg border border-[#e1dbe4] text-[#4e812f]"
-                >
-                    <ChevronLeft size={16} />
-                </button>
-                <h2 className="text-xs font-semibold capitalize">
-                    {view === "month"
-                        ? monthLabel
-                        : new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium" }).format(anchor)}
-                </h2>
-                <button
-                    type="button"
-                    aria-label="Próximo período"
-                    onClick={() => move(1)}
-                    className="grid size-7 place-items-center rounded-lg border border-[#e1dbe4] text-[#4e812f]"
-                >
-                    <ChevronRight size={16} />
-                </button>
-            </div>
-            <div className="mb-3 flex justify-center gap-1" aria-label="Visualização do calendário">
-                {(
-                    [
-                        ["day", "Dia"],
-                        ["week", "Semana"],
-                        ["month", "Mês"],
-                    ] as const
-                ).map(([key, label]) => (
-                    <button
-                        key={key}
-                        type="button"
-                        onClick={() => setView(key)}
-                        aria-pressed={view === key}
-                        className={`rounded px-2.5 py-1 text-[10px] ${view === key ? "bg-[#4e812f] text-white" : "border border-[#e1dbe4]"}`}
-                    >
-                        {label}
-                    </button>
-                ))}
-            </div>
-            {view !== "day" && (
-                <div className="grid grid-cols-7 text-center text-[9px] text-[#77717c]">
-                    {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((day) => (
-                        <span key={day} className="py-1">
-                            {day}
-                        </span>
-                    ))}
-                </div>
-            )}
-            <div className={`grid ${view === "day" ? "grid-cols-1" : "grid-cols-7"} gap-1`}>
-                {days.map((day) => {
-                    const key = localDateKey(day);
-                    const dayTaskList = taskMap.get(key) ?? [];
-                    const isCurrentMonth = day.getMonth() === month.getMonth();
-                    const overdue = dayTaskList.some(
-                        (task) =>
-                            task.status === "ATRASADA" ||
-                            (taskDateKey(task) < localDateKey(new Date()) &&
-                                task.status !== "CONCLUIDA")
-                    );
-                    const mine = dayTaskList.some(
-                        (task) => personalContext || task.assignee?.id === myMemberId
-                    );
-                    return (
-                        <button
-                            key={key}
-                            type="button"
-                            onClick={() => onDateChange(key)}
-                            aria-label={`${new Intl.DateTimeFormat("pt-BR", { dateStyle: "full" }).format(day)}; ${dayTaskList.length} tarefas`}
-                            className={`relative ${view === "month" ? "mx-auto grid size-8 place-items-center" : "min-h-12 p-1"} rounded-lg text-[10px] ${!isCurrentMonth && view === "month" ? "text-[#b8b2bc]" : "text-[#302a32]"} ${selectedDate === key ? "bg-[#4e812f] font-bold text-white" : key === localDateKey(new Date()) ? "border border-[#4e812f]" : "hover:bg-[#f0ebf2]"}`}
-                        >
-                            {view === "month" ? (
-                                day.getDate()
-                            ) : (
-                                <span className="block">
-                                    {new Intl.DateTimeFormat("pt-BR", {
-                                        weekday: "short",
-                                        day: "numeric",
-                                    }).format(day)}
-                                    <small className="block">{dayTaskList.length} tarefas</small>
-                                </span>
-                            )}
-                            {view === "month" && dayTaskList.length > 0 && (
-                                <span className="absolute bottom-1 flex gap-0.5">
-                                    <i
-                                        className={`size-1 rounded-full ${overdue ? "bg-red-500" : mine ? "bg-[#4e812f]" : "bg-blue-500"}`}
-                                    />
-                                </span>
-                            )}
-                        </button>
-                    );
-                })}
-            </div>
-            <div className="mt-3 border-t border-[#e9e2eb] pt-3">
-                <h3 className="mb-2 text-[10px] font-semibold">
-                    Tarefas ·{" "}
-                    {new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium" }).format(
-                        new Date(`${detailKey}T12:00:00`)
-                    )}
-                </h3>
-                {dayTasks.length === 0 ? (
-                    <p className="text-[10px] text-[#77717c]">Nenhuma tarefa para este dia.</p>
-                ) : (
-                    <ul className="grid gap-1.5 text-[10px]">
-                        {dayTasks.map((task) => (
-                            <li key={task.id} className="flex items-center gap-2">
-                                <i
-                                    className="size-2 rounded-full"
-                                    style={{ backgroundColor: task.color ?? "#4e812f" }}
-                                />
-                                Tarefa: {task.title}
-                                {task.assignee ? ` · ${task.assignee.name}` : ""}
-                            </li>
-                        ))}
-                    </ul>
-                )}
-            </div>
-            <div className="mt-3 flex flex-wrap justify-center gap-3 text-[9px] text-[#625c66]">
-                <span className="inline-flex items-center gap-1">
-                    <i className="size-1.5 rounded-full bg-[#4e812f]" />
-                    Tarefas
-                </span>
-                <span className="inline-flex items-center gap-1">
-                    <i className="size-1.5 rounded-full bg-red-500" />
-                    Atrasadas
-                </span>
-            </div>
-        </section>
-    );
-}
-
-function ExchangeRequests({
-    requests,
-    loading,
-    tasks,
-    myMemberId,
-    respondingRequestId,
-    onRespond,
-}: {
-    requests: TaskExchangeRequest[];
-    loading: boolean;
-    tasks: Task[];
-    myMemberId: string;
-    respondingRequestId: string;
-    onRespond: (
-        request: TaskExchangeRequest,
-        status: "ACEITA" | "RECUSADA",
-        targetTaskId?: string,
-        acceptWithoutTarget?: boolean
-    ) => void;
-}) {
-    const [selectedTasks, setSelectedTasks] = useState<Record<string, string>>({});
-    const ownOpenTasks = tasks.filter(
-        (task) =>
-            task.scope !== "INDIVIDUAL" &&
-            task.assignee?.id === myMemberId &&
-            ["PENDENTE", "EM_ANDAMENTO", "ATRASADA"].includes(task.status)
-    );
-    const incoming = requests.filter(
-        (request) => request.incoming && request.status === "PENDENTE"
-    );
-    return (
-        <section className="rounded-xl border border-[#e9e2eb] bg-[#fffaff] p-4">
-            <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-[11px] font-semibold">Solicitações de troca</h2>
-                <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] text-red-700">
-                    {incoming.length} novas
-                </span>
-            </div>
-            {loading ? (
-                <LoadingPlaceholder label="Carregando solicitações…" />
-            ) : requests.length === 0 ? (
-                <p className="py-5 text-center text-xs text-[#625c66]">
-                    Nenhuma solicitação de troca.
-                </p>
-            ) : (
-                requests.map((request) => {
-                    const recipientTaskChoices = ownOpenTasks.filter(
-                        (candidate) => candidate.id !== request.task.id
-                    );
-                    const selectedTargetTaskId =
-                        selectedTasks[request.id] ?? request.targetTask?.id ?? "";
-                    const selectedTarget = recipientTaskChoices.find(
-                        (candidate) => candidate.id === selectedTargetTaskId
-                    );
-                    return (
-                        <article
-                            key={request.id}
-                            className="mb-2 rounded-lg border border-[#d1c9d3] bg-white p-3 last:mb-0"
-                        >
-                            <div className="mb-2 flex items-center gap-2">
-                                <span className="grid size-7 place-items-center rounded-full bg-[#356a22] text-xs font-semibold text-white">
-                                    {request.requester.slice(0, 1).toUpperCase()}
-                                </span>
-                                <p className="text-xs text-[#302a32]">
-                                    <strong>{request.requester}</strong>{" "}
-                                    {request.incoming
-                                        ? "propôs trocar tarefas com você:"
-                                        : `proposta para ${request.recipient}:`}
-                                </p>
-                            </div>
-                            <div className="grid grid-cols-[1fr_24px_1fr] items-center gap-1 text-xs">
-                                <div className="min-w-0 rounded-md bg-[#eee9f0] px-2 py-2">
-                                    <span className="block truncate font-medium">
-                                        {request.task.title}
-                                    </span>
-                                    <span className="text-[#514c56]">
-                                        {formatDate(request.task.dueAt, { dateStyle: "medium" })}
-                                    </span>
-                                </div>
-                                <span className="text-center text-[#356a22]" aria-label="troca por">
-                                    ⇄
-                                </span>
-                                {request.incoming && request.status === "PENDENTE" ? (
-                                    recipientTaskChoices.length > 0 ? (
-                                        <label className="min-w-0 rounded-md bg-[#f4f0f5] px-2 py-2 text-[#514c56]">
-                                            <span className="mb-1 block text-[10px]">
-                                                {request.targetTask
-                                                    ? "Tarefa sugerida · confirme ou altere"
-                                                    : "Sua tarefa"}
-                                            </span>
-                                            <SystemSelect
-                                                aria-label={`Escolher tarefa para trocar com ${request.requester}`}
-                                                value={selectedTargetTaskId}
-                                                onChange={(event) =>
-                                                    setSelectedTasks((current) => ({
-                                                        ...current,
-                                                        [request.id]: event.target.value,
-                                                    }))
-                                                }
-                                                className="w-full rounded border border-[#d1c9d3] bg-white px-1.5 py-1 text-[11px] text-[#302a32]"
-                                            >
-                                                <option value="">Escolha uma tarefa…</option>
-                                                {recipientTaskChoices.map((candidate) => (
-                                                    <option key={candidate.id} value={candidate.id}>
-                                                        {candidate.title}
-                                                    </option>
-                                                ))}
-                                            </SystemSelect>
-                                        </label>
-                                    ) : (
-                                        <p className="min-w-0 rounded-md bg-[#f4f0f5] px-2 py-2 text-[10px] text-[#514c56]">
-                                            Você não tem outra tarefa aberta para oferecer. Ao
-                                            aceitar, ficará responsável apenas por esta tarefa.
-                                        </p>
-                                    )
-                                ) : request.targetTask ? (
-                                    <div className="min-w-0 rounded-md bg-[#eee9f0] px-2 py-2">
-                                        <span className="block truncate font-medium">
-                                            {request.targetTask.title}
-                                        </span>
-                                        <span className="text-[#514c56]">
-                                            {formatDate(request.targetTask.dueAt, {
-                                                dateStyle: "medium",
-                                            })}
-                                        </span>
-                                    </div>
-                                ) : (
-                                    <div className="rounded-md bg-[#f4f0f5] px-2 py-2 text-[#514c56]">
-                                        Aguardando escolha do destinatário
-                                    </div>
-                                )}
-                            </div>
-                            {request.incoming &&
-                                request.status === "PENDENTE" &&
-                                selectedTarget && (
-                                    <p aria-live="polite" className="mt-2 text-xs text-[#514c56]">
-                                        Você ficará com <strong>{request.task.title}</strong>.{" "}
-                                        {request.requester} ficará com{" "}
-                                        <strong>{selectedTarget.title}</strong>.
-                                        {request.targetTask &&
-                                        request.targetTask.id !== selectedTarget.id
-                                            ? " A tarefa é diferente da sugestão. O solicitante será avisado após o aceite."
-                                            : ""}
-                                    </p>
-                                )}
-                            {request.incoming && request.status === "PENDENTE" ? (
-                                <div className="mt-2 flex justify-end gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => onRespond(request, "RECUSADA")}
-                                        disabled={Boolean(respondingRequestId)}
-                                        className="rounded-md border border-[#4e812f] px-3 py-1.5 text-xs font-medium text-[#356a22] hover:bg-[#eff7eb] disabled:opacity-50"
-                                    >
-                                        Recusar
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            onRespond(
-                                                request,
-                                                "ACEITA",
-                                                recipientTaskChoices.length > 0
-                                                    ? selectedTargetTaskId || undefined
-                                                    : undefined,
-                                                recipientTaskChoices.length === 0
-                                            )
-                                        }
-                                        disabled={
-                                            Boolean(respondingRequestId) ||
-                                            (recipientTaskChoices.length > 0 && !selectedTarget)
-                                        }
-                                        className="rounded-md bg-[#4e812f] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#3e6b25] disabled:cursor-not-allowed disabled:opacity-50"
-                                    >
-                                        {recipientTaskChoices.length === 0
-                                            ? "Aceitar tarefa"
-                                            : "Aceitar troca"}
-                                    </button>
-                                </div>
-                            ) : (
-                                <p className="mt-2 text-right text-xs text-[#514c56]">
-                                    {request.status === "PENDENTE"
-                                        ? "Aguardando resposta"
-                                        : request.status === "ACEITA"
-                                          ? request.targetTask
-                                              ? "Troca aceita"
-                                              : "Tarefa aceita sem troca"
-                                          : request.status === "RECUSADA"
-                                            ? "Recusada"
-                                            : "Encerrada"}
-                                </p>
-                            )}
-                        </article>
-                    );
-                })
-            )}
-        </section>
-    );
-}
-
-function TaskModal({
-    form,
-    members,
-    myMemberId,
-    canAssignOthers,
-    existingTags,
-    editing,
-    saving,
-    error,
-    hasResidence,
-    onChange,
-    onClose,
-    onSubmit,
-}: {
-    form: TaskFormState;
-    members: TaskMember[];
-    myMemberId: string;
-    canAssignOthers: boolean;
-    existingTags: string[];
-    editing: boolean;
-    saving: boolean;
-    error: string;
-    hasResidence: boolean;
-    onChange: <K extends keyof TaskFormState>(key: K, value: TaskFormState[K]) => void;
-    onClose: () => void;
-    onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-}) {
-    const [tagDraft, setTagDraft] = useState("");
-    const formErrorRef = useRef<HTMLParagraphElement>(null);
-    const isPrivateResidenceTask = hasResidence && form.visibility === "PRIVADA";
-    const canChooseAssignee = canAssignOthers && !isPrivateResidenceTask;
-
-    useEffect(() => {
-        if (error) formErrorRef.current?.focus();
-    }, [error]);
-    function addTag(value: string) {
-        const normalized = value.trim();
-        if (!normalized) return;
-        const exists = form.tags.some(
-            (tag) => tag.toLocaleLowerCase("pt-BR") === normalized.toLocaleLowerCase("pt-BR")
-        );
-        if (!exists) onChange("tags", [...form.tags, normalized]);
-        setTagDraft("");
-    }
-    function toggleMember(memberId: string) {
-        if (form.assignmentType === "RODIZIO") {
-            onChange(
-                "assigneeIds",
-                form.assigneeIds.includes(memberId)
-                    ? form.assigneeIds.filter((id) => id !== memberId)
-                    : [...form.assigneeIds, memberId]
-            );
-        } else {
-            onChange("assigneeId", memberId);
-        }
-    }
-    return (
-        <div
-            className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/30 p-4"
-            role="presentation"
-            onMouseDown={(event) => {
-                if (event.target === event.currentTarget) onClose();
-            }}
-        >
-            <section
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="task-modal-title"
-                className="my-auto max-h-[calc(100vh-2rem)] w-full max-w-[530px] overflow-y-auto rounded-2xl bg-[#fffaff] p-5 shadow-2xl md:p-7"
-            >
-                <div className="mb-4 flex items-start justify-between">
-                    <div>
-                        <h2 id="task-modal-title" className="text-xl font-semibold">
-                            {editing ? "Editar tarefa" : "Nova tarefa"}
-                        </h2>
-                        <p className="mt-1 text-[11px] text-[#625c66]">
-                            {hasResidence
-                                ? "Cadastre uma tarefa para a casa e defina quem é o responsável"
-                                : "Organize sua rotina com uma tarefa pessoal."}
-                        </p>
-                    </div>
-                    <button
-                        type="button"
-                        aria-label="Fechar"
-                        onClick={onClose}
-                        className="rounded-lg p-1 text-[#77717c] hover:bg-[#f2edf3]"
-                    >
-                        <X size={18} />
-                    </button>
-                </div>
-                <form onSubmit={onSubmit} className="grid gap-3">
-                    {!hasResidence && (
-                        <p
-                            role="status"
-                            className="rounded-lg border border-[#d8e7d1] bg-[#f0f6ed] p-2.5 text-xs text-[#456b35]"
-                        >
-                            Esta tarefa ficará vinculada somente ao seu perfil pessoal.
-                        </p>
-                    )}
-                    <label className="grid gap-1.5 text-[11px] font-medium">
-                        Título *
-                        <input
-                            autoFocus
-                            required
-                            maxLength={150}
-                            value={form.title}
-                            onChange={(event) => onChange("title", event.target.value)}
-                            className={inputClass}
-                        />
-                    </label>
-                    <label className="grid gap-1.5 text-[11px] font-medium">
-                        Descrição
-                        <textarea
-                            maxLength={2000}
-                            rows={2}
-                            value={form.description}
-                            onChange={(event) => onChange("description", event.target.value)}
-                            className={`${inputClass} resize-y`}
-                        />
-                    </label>
-                    <div className="grid gap-2 text-[11px] font-medium">
-                        <label htmlFor="task-tag-input">Tags</label>
-                        <div className="flex gap-2">
-                            <input
-                                id="task-tag-input"
-                                value={tagDraft}
-                                onChange={(event) => setTagDraft(event.target.value)}
-                                onKeyDown={(event) => {
-                                    if (event.key === "Enter") {
-                                        event.preventDefault();
-                                        addTag(tagDraft);
-                                    }
-                                }}
-                                placeholder="Digite uma tag"
-                                className={inputClass}
-                            />
-                            <button
-                                type="button"
-                                onClick={() => addTag(tagDraft)}
-                                className="shrink-0 rounded-lg border border-[#4e812f] px-3 text-xs font-semibold text-[#356a22]"
-                            >
-                                + Nova tag
-                            </button>
-                        </div>
-                        <div className="flex flex-wrap gap-1.5" aria-label="Tags selecionadas">
-                            {form.tags.map((tag, index) => (
-                                <button
-                                    key={tag}
-                                    type="button"
-                                    aria-pressed="true"
-                                    onClick={() =>
-                                        onChange(
-                                            "tags",
-                                            form.tags.filter((item) => item !== tag)
-                                        )
-                                    }
-                                    className={`rounded-full px-2.5 py-1 text-[10px] ${tagColors[index % tagColors.length]}`}
-                                >
-                                    {tag} ×
-                                </button>
-                            ))}
-                        </div>
-                        <div className="flex flex-wrap gap-1.5" aria-label="Sugestões de tags">
-                            {existingTags
-                                .filter((tag) => !form.tags.includes(tag))
-                                .map((tag, index) => (
-                                    <button
-                                        key={tag}
-                                        type="button"
-                                        aria-pressed="false"
-                                        onClick={() => addTag(tag)}
-                                        className={`rounded-full border border-[#d7ceda] px-2.5 py-1 text-[10px] ${tagColors[index % tagColors.length]}`}
-                                    >
-                                        {tag}
-                                    </button>
-                                ))}
-                        </div>
-                    </div>
-                    {hasResidence && (
-                        <fieldset className="grid gap-2 text-[11px] font-medium">
-                            <legend>Visibilidade</legend>
-                            <div className="flex flex-wrap gap-2">
-                                {(
-                                    [
-                                        ["PUBLICA", "Comunitária"],
-                                        ["PRIVADA", "Privada"],
-                                    ] as const
-                                ).map(([value, label]) => (
-                                    <button
-                                        key={value}
-                                        type="button"
-                                        aria-pressed={form.visibility === value}
-                                        onClick={() => onChange("visibility", value)}
-                                        className={`rounded-full border px-3 py-1.5 text-xs ${form.visibility === value ? "border-[#4e812f] bg-[#e7f1e1] text-[#264d18]" : "border-[#d7ceda] bg-white text-[#514c56]"}`}
-                                    >
-                                        {label}
-                                    </button>
-                                ))}
-                            </div>
-                        </fieldset>
-                    )}
-                    {hasResidence && (
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <label className="grid gap-1.5 text-[11px] font-medium">
-                                Atribuição
-                                <SystemSelect
-                                    value={form.assignmentType}
-                                    onChange={(event) =>
-                                        onChange(
-                                            "assignmentType",
-                                            event.target.value as TaskAssignmentType
-                                        )
-                                    }
-                                    className={inputClass}
-                                >
-                                    <option value="FIXA">Responsável fixo</option>
-                                    {canChooseAssignee && (
-                                        <option value="RODIZIO">Rodízio entre moradores</option>
-                                    )}
-                                </SystemSelect>
-                            </label>
-                            <label className="grid gap-1.5 text-[11px] font-medium">
-                                Cor da tarefa
-                                <input
-                                    type="color"
-                                    value={form.color}
-                                    onChange={(event) => onChange("color", event.target.value)}
-                                    className="h-10 w-full rounded-lg border border-[#d3cbd7] bg-white p-1"
-                                />
-                            </label>
-                        </div>
-                    )}
-                    {hasResidence && (
-                        <fieldset className="grid gap-2 text-[11px] font-medium">
-                            <legend>
-                                {form.assignmentType === "RODIZIO"
-                                    ? "Responsáveis · ordem do rodízio (selecione ao menos 2)"
-                                    : "Responsável *"}
-                            </legend>
-                            <div className="flex flex-wrap gap-2">
-                                {members
-                                    .filter(
-                                        (member) => canChooseAssignee || member.id === myMemberId
-                                    )
-                                    .map((member) => {
-                                        const selected =
-                                            form.assignmentType === "RODIZIO"
-                                                ? form.assigneeIds.includes(member.id)
-                                                : form.assigneeId === member.id;
-                                        return (
-                                            <button
-                                                key={member.id}
-                                                type="button"
-                                                aria-pressed={selected}
-                                                onClick={() => toggleMember(member.id)}
-                                                className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs ${selected ? "border-[#4e812f] bg-[#b9dda8] text-[#203c17]" : "border-[#d7ceda] bg-white text-[#302a32]"}`}
-                                            >
-                                                <span aria-hidden="true">
-                                                    <UserAvatar
-                                                        name={member.name}
-                                                        photo={member.photo}
-                                                        backgroundColor={
-                                                            member.avatarBackgroundColor
-                                                        }
-                                                        size="xs"
-                                                        shape="circle"
-                                                    />
-                                                </span>
-                                                {member.name}
-                                            </button>
-                                        );
-                                    })}
-                            </div>
-                            {!canChooseAssignee && (
-                                <p className="text-[10px] text-[#514c56]">
-                                    {isPrivateResidenceTask
-                                        ? "A tarefa privada da casa fica atribuída a você."
-                                        : "Você pode atribuir esta tarefa somente a si mesmo."}
-                                </p>
-                            )}
-                        </fieldset>
-                    )}
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        <label className="grid gap-1.5 text-[11px] font-medium">
-                            Data e horário
-                            <input
-                                required
-                                type="datetime-local"
-                                value={form.dueAt}
-                                onChange={(event) => onChange("dueAt", event.target.value)}
-                                className={inputClass}
-                            />
-                        </label>
-                        <label className="grid gap-1.5 text-[11px] font-medium">
-                            Repetição
-                            <SystemSelect
-                                value={form.repeats ? form.periodicity : "NUNCA"}
-                                onChange={(event) => {
-                                    const value = event.target.value;
-                                    onChange("repeats", value !== "NUNCA");
-                                    if (value !== "NUNCA")
-                                        onChange("periodicity", value as TaskPeriodicity);
-                                }}
-                                className={inputClass}
-                            >
-                                <option value="NUNCA">Não repetir</option>
-                                {(
-                                    [
-                                        "DIARIA",
-                                        "SEMANAL",
-                                        "QUINZENAL",
-                                        "MENSAL",
-                                    ] as TaskPeriodicity[]
-                                ).map((value) => (
-                                    <option key={value} value={value}>
-                                        {periodicityLabels[value]}
-                                    </option>
-                                ))}
-                            </SystemSelect>
-                        </label>
-                    </div>
-                    <label className="flex items-center gap-3 rounded-lg bg-[#e9e8e8] px-3 py-2.5 text-[11px]">
-                        <Bell size={16} className="shrink-0" />
-                        <span className="flex-1">
-                            <strong className="block">Lembrete</strong>
-                            <span className="text-[10px] text-[#625c66]">
-                                Notificar os responsáveis antes do prazo
-                            </span>
-                        </span>
-                        <input
-                            type="checkbox"
-                            checked={form.hasReminder}
-                            onChange={(event) => onChange("hasReminder", event.target.checked)}
-                            className="size-4 accent-[#4e812f]"
-                        />
-                    </label>
-                    {form.hasReminder && (
-                        <label className="grid gap-1.5 text-[11px] font-medium">
-                            Avisar com antecedência
-                            <SystemSelect
-                                value={form.reminderMinutesBefore}
-                                onChange={(event) =>
-                                    onChange("reminderMinutesBefore", event.target.value)
-                                }
-                                className={inputClass}
-                            >
-                                <option value="10">10 minutos antes</option>
-                                <option value="30">30 minutos antes</option>
-                                <option value="60">1 hora antes</option>
-                                <option value="1440">1 dia antes</option>
-                                <option value="10080">1 semana antes</option>
-                            </SystemSelect>
-                        </label>
-                    )}
-                    {error && (
-                        <p
-                            ref={formErrorRef}
-                            role="alert"
-                            tabIndex={-1}
-                            className="rounded-lg bg-red-50 p-2.5 text-xs text-red-700"
-                        >
-                            {error}
-                        </p>
-                    )}
-                    <div className="mt-1 flex flex-wrap justify-end gap-2">
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="rounded-lg border border-[#cfc7d3] px-4 py-2 text-xs"
-                        >
-                            Cancelar
-                        </button>
-                        <button
-                            type="submit"
-                            disabled={saving}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#4e812f] px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
-                        >
-                            <Check size={14} />
-                            {saving ? "Salvando…" : editing ? "Salvar alterações" : "Salvar tarefa"}
-                        </button>
-                    </div>
-                </form>
-            </section>
-        </div>
     );
 }
