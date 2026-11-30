@@ -1,0 +1,104 @@
+services:
+  postgres:
+    image: postgres:18.1-alpine
+    container_name: fullhouse-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in the root .env file}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in the root .env file}
+    expose:
+      - "5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    # Silo is a maintained MinIO fork with the S3 API and MINIO_* settings used by the backend.
+    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z
+    container_name: fullhouse-minio
+    expose:
+      - "9000"
+    ports:
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in the root .env file}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in the root .env file}
+    volumes:
+      - minio_data:/data
+    command: server /data --console-address ":9001"
+
+  api:
+    profiles: [container-app]
+    image: node:22-bookworm-slim
+    container_name: fullhouse-api
+    working_dir: /workspace/backend
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in the root .env file}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in the root .env file}?schema=public
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in the root .env file}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in the root .env file}
+      PORT: "3000"
+      FRONTEND_ORIGIN: http://localhost:3001
+    command:
+      - sh
+      - -c
+      - >-
+        corepack enable &&
+        pnpm install --frozen-lockfile &&
+        pnpm db:generate &&
+        pnpm exec prisma migrate deploy &&
+        pnpm start:dev
+    volumes:
+      - ./backend:/workspace/backend
+      - backend_node_modules:/workspace/backend/node_modules
+      - backend_prisma_client:/workspace/backend/src/generated/prisma
+    expose:
+      - "3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    networks:
+      - fullhouse-network
+      - caddy-network
+
+  caddy:
+    image: docker.io/library/caddy:2.11.4-alpine
+    container_name: caddy-server
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:Z
+      - caddy_data:/data:Z
+      - caddy_config:/config:Z
+    depends_on:
+      api:
+        condition: service_started
+    networks:
+      - fullhouse-network
+      - caddy-network
+
+volumes:
+  postgres_data:
+  minio_data:
+  backend_node_modules:
+  backend_prisma_client:
+  caddy_data:
+  caddy_config:
+
+networks:
+  fullhouse-network:
+    name: fullhouse-network
+    driver: bridge
+  caddy-network:
+    name: caddy-network
+    driver: bridge
