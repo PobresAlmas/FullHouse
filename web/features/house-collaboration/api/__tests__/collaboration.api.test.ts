@@ -47,7 +47,7 @@ describe("house collaboration API clients", () => {
     it("uses the authenticated SSE endpoint with cookies", () => {
         const source = createChatEventSource("home-1");
         expect(source).toBeInstanceOf(EventSource);
-        expect(source.url).toContain("/residences/home-1/chat/stream");
+        expect(source.url).toBe("/backend/residences/home-1/chat/stream");
         expect(source.withCredentials).toBe(true);
     });
 

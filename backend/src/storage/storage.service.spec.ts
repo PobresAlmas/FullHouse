@@ -9,7 +9,7 @@ import { StorageService } from "./storage.service.js";
 describe("StorageService", () => {
     const config: {
         getOrThrow: (key: string) => string;
-        get: (key: string) => string | undefined;
+        get: (key: string) => unknown;
     } = {
         getOrThrow: vi.fn(
             (key: string) =>
@@ -21,12 +21,25 @@ describe("StorageService", () => {
                     MINIO_BUCKET: "fullhouse",
                 })[key] as string
         ),
-        get: vi.fn((key: string) => ({ MINIO_PUBLIC_ENDPOINT: "http://localhost:9000" })[key]),
+        get: vi.fn(
+            (key: string) =>
+                ({
+                    MINIO_PUBLIC_ENDPOINT: "http://localhost:9000",
+                    MINIO_MANAGE_PUBLIC_POLICY: true,
+                })[key] as string | boolean | undefined
+        ),
     };
     let service: StorageService;
     let send: ReturnType<typeof vi.fn>;
 
     beforeEach(() => {
+        vi.mocked(config.get).mockImplementation(
+            (key: string) =>
+                ({
+                    MINIO_PUBLIC_ENDPOINT: "http://localhost:9000",
+                    MINIO_MANAGE_PUBLIC_POLICY: true,
+                })[key]
+        );
         service = new StorageService(config as ConfigService);
         send = vi.fn().mockResolvedValue({});
         (service as { s3: { send: typeof send } }).s3.send = send;
@@ -61,6 +74,33 @@ describe("StorageService", () => {
                 mimetype: "image/png",
             })
         ).rejects.toThrow("minio unavailable");
+    });
+
+    it("supports public S3-compatible storage without bucket policy APIs", async () => {
+        vi.mocked(config.get).mockImplementation(
+            (key: string) =>
+                (
+                    ({
+                        MINIO_PUBLIC_URL_PREFIX: "https://images.example.com",
+                        MINIO_MANAGE_PUBLIC_POLICY: false,
+                    }) as Record<string, string | boolean>
+                )[key]
+        );
+
+        const url = await service.upload(
+            {
+                originalname: "avatar.png",
+                buffer: Buffer.from("image"),
+                mimetype: "image/png",
+            },
+            "avatars"
+        );
+
+        expect(url).toMatch(
+            /^https:\/\/images\.example\.com\/avatars\/[0-9a-f-]{36}-avatar\.png$/i
+        );
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(send.mock.calls[0][0]).toBeInstanceOf(PutObjectCommand);
     });
 
     it("grants read access to listing photos and retains the existing bucket policy", async () => {

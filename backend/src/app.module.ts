@@ -38,6 +38,10 @@ import { NotificationsModule } from "./notifications/notifications.module.js";
                     .uri({ scheme: ["http", "https"] })
                     .required(),
                 MINIO_PUBLIC_ENDPOINT: Joi.string().uri({ scheme: ["http", "https"] }),
+                MINIO_PUBLIC_URL_PREFIX: Joi.string()
+                    .uri({ scheme: ["http", "https"] })
+                    .allow(""),
+                MINIO_MANAGE_PUBLIC_POLICY: Joi.boolean().default(true),
                 MINIO_ACCESS_KEY: Joi.string().required(),
                 MINIO_SECRET_KEY: Joi.string().required(),
                 MINIO_BUCKET: Joi.string().required(),

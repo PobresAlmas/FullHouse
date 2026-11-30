@@ -36,7 +36,7 @@ export async function sendChatMessage(residenceId: string, content: string) {
 }
 
 export function createChatEventSource(residenceId: string) {
-    return new EventSource(`http://localhost:3000/residences/${residenceId}/chat/stream`, {
+    return new EventSource(`/backend/residences/${residenceId}/chat/stream`, {
         withCredentials: true,
     });
 }

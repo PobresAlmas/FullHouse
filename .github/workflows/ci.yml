@@ -60,6 +60,7 @@ jobs:
         working-directory: web
     env:
       NEXT_PUBLIC_API_URL: http://localhost:3000
+      API_URL: http://localhost:3000
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
