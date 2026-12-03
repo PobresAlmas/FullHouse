@@ -10,11 +10,18 @@ const eslintConfig = defineConfig([
     globalIgnores([
         // Default ignores of eslint-config-next:
         ".next/**",
+        ".next-e2e/**",
         "out/**",
         "build/**",
         "coverage/**",
         "next-env.d.ts",
     ]),
+    {
+        files: ["cypress/**/*.{ts,tsx}"],
+        rules: {
+            "@typescript-eslint/no-unused-expressions": "off",
+        },
+    },
 
     eslintConfigPrettier,
 ]);

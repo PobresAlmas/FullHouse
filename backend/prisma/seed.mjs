@@ -19,6 +19,7 @@ if (!process.env.DEMO_USER_PASSWORD || process.env.DEMO_USER_PASSWORD.length < 8
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const demoPassword = process.env.DEMO_USER_PASSWORD;
+const demoEmail = process.env.DEMO_USER_EMAIL || "demo@example.com";
 const codes = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 async function makePersonalCode(db) {
@@ -450,7 +451,7 @@ const client = await pool.connect();
 try {
     await client.query("BEGIN");
     const emilson = await getOrCreateUser(client, {
-        email: "demo@example.com",
+        email: demoEmail,
         name: "Emilson Silva",
         nickname: "Emilson",
     });

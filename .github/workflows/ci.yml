@@ -75,3 +75,56 @@ jobs:
       - run: pnpm lint
       - run: pnpm test --run
       - run: pnpm build
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      NODE_ENV: development
+      E2E_TEST_DATABASE: "1"
+      DATABASE_URL: postgresql://fullhouse_e2e:fullhouse_e2e_local_only@127.0.0.1:5434/fullhouse_e2e?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.6.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            backend/pnpm-lock.yaml
+            web/pnpm-lock.yaml
+      - name: Install backend dependencies
+        run: pnpm --dir backend install --frozen-lockfile
+      - name: Install frontend and Cypress dependencies
+        run: pnpm --dir web install --frozen-lockfile
+      - name: Prepare isolated E2E credentials
+        shell: bash
+        run: |
+          cat > web/cypress.env.json <<'EOF'
+          {
+            "E2E_EMAIL": "demo@example.com",
+            "E2E_PASSWORD": "fullhouse-e2e-owner-ci-only",
+            "E2E_MEMBER_EMAIL": "morador.teste@example.com",
+            "E2E_MEMBER_PASSWORD": "fullhouse-e2e-member-ci-only"
+          }
+          EOF
+      - name: Generate Prisma client
+        working-directory: backend
+        run: pnpm db:generate
+      - name: Typecheck Cypress specs
+        working-directory: web
+        run: pnpm run test:e2e:typecheck
+      - name: Run isolated Cypress E2E suite
+        run: pnpm run test:e2e:headless
+      - name: Upload Cypress diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cypress-e2e-diagnostics
+          path: |
+            web/cypress/screenshots
+            web/cypress/videos
+            .fullhouse/e2e/*.log
+          if-no-files-found: ignore

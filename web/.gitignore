@@ -12,9 +12,13 @@
 
 # testing
 /coverage
+/cypress.env.json
+/cypress/screenshots
+/cypress/videos
 
 # next.js
 /.next/
+/.next-e2e/
 /out/
 
 # production

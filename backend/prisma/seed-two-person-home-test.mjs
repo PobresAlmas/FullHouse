@@ -102,6 +102,12 @@ async function getOrCreateTestMember(db) {
                 "Esse e-mail já pertence a outra conta. Use um e-mail de teste exclusivo."
             );
         }
+        if (process.env.E2E_TEST_DATABASE === "1") {
+            await db.query('UPDATE "usuario" SET senha_hash = $1 WHERE id = $2', [
+                await bcrypt.hash(HOME_TEST_MEMBER_PASSWORD, 12),
+                existing.rows[0].id,
+            ]);
+        }
         return { id: existing.rows[0].id, created: false };
     }
 
@@ -339,7 +345,9 @@ try {
     await client.query("COMMIT");
     console.log(`Residência selecionada: ${residence.nome} (${residence.id})`);
     console.log(
-        `Morador de teste: ${HOME_TEST_MEMBER_EMAIL} (${member.created ? "conta criada" : "conta existente"})`
+        process.env.E2E_TEST_DATABASE === "1"
+            ? `Morador de teste E2E preparado (${member.created ? "conta criada" : "conta existente"})`
+            : `Morador de teste: ${HOME_TEST_MEMBER_EMAIL} (${member.created ? "conta criada" : "conta existente"})`
     );
     console.log(`Tarefas e despesas de teste criadas ou preservadas para ${today}.`);
     console.log(

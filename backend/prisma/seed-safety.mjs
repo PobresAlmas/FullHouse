@@ -1,5 +1,7 @@
 import { URL } from "node:url";
 
+/* global process */
+
 export function assertLocalSeedDatabase(databaseUrl) {
     let url;
     try {
@@ -9,9 +11,17 @@ export function assertLocalSeedDatabase(databaseUrl) {
     }
 
     const hostname = url.hostname.replace(/^\[|\]$/g, "");
-    if (!["localhost", "127.0.0.1", "::1"].includes(hostname) || url.port !== "5433") {
+    const isLocalHost = ["localhost", "127.0.0.1", "::1"].includes(hostname);
+    const isDevelopmentDatabase = isLocalHost && url.port === "5433";
+    const isExplicitE2eDatabase =
+        process.env.E2E_TEST_DATABASE === "1" &&
+        isLocalHost &&
+        url.port === "5434" &&
+        url.pathname === "/fullhouse_e2e";
+
+    if (!isDevelopmentDatabase && !isExplicitE2eDatabase) {
         throw new Error(
-            "A carga de demonstração só pode ser executada no PostgreSQL local em localhost:5433."
+            "A carga de demonstração só pode ser executada no PostgreSQL local de desenvolvimento (porta 5433) ou, com E2E_TEST_DATABASE=1, no banco fullhouse_e2e em localhost:5434."
         );
     }
 }

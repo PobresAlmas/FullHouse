@@ -9,8 +9,15 @@ interface OtpInputProps {
 
 export default function OtpInput({ length, onChange }: OtpInputProps) {
     const [values, setValues] = useState(Array(length).fill(""));
+    const valuesRef = useRef(values);
 
     const inputRefs = useRef<HTMLInputElement[]>([]);
+
+    function updateValues(nextValues: string[]) {
+        valuesRef.current = nextValues;
+        setValues(nextValues);
+        onChange(nextValues.join(""));
+    }
 
     return (
         <div className="flex gap-4">
@@ -29,26 +36,23 @@ export default function OtpInput({ length, onChange }: OtpInputProps) {
 
                         if (!/^\d?$/.test(value)) return;
 
-                        const copy = [...values];
+                        const copy = [...valuesRef.current];
                         copy[index] = value;
-                        setValues(copy);
-                        onChange(copy.join(""));
+                        updateValues(copy);
 
                         if (value) inputRefs.current[index + 1]?.focus();
                     }}
                     onKeyDown={(e) => {
                         if (e.key === "Backspace") {
-                            if (values[index]) {
-                                const copy = [...values];
+                            if (valuesRef.current[index]) {
+                                const copy = [...valuesRef.current];
                                 copy[index] = "";
-                                setValues(copy);
-                                onChange(copy.join(""));
+                                updateValues(copy);
                             } else if (index > 0) {
                                 inputRefs.current[index - 1]?.focus();
-                                const copy = [...values];
+                                const copy = [...valuesRef.current];
                                 copy[index - 1] = "";
-                                setValues(copy);
-                                onChange(copy.join(""));
+                                updateValues(copy);
                             }
                         }
                     }}
@@ -62,13 +66,11 @@ export default function OtpInput({ length, onChange }: OtpInputProps) {
 
                         if (!pastedValue) return;
 
-                        const newValues = [...values];
+                        const newValues = [...valuesRef.current];
 
                         pastedValue.split("").forEach((digit, i) => (newValues[i] = digit));
 
-                        setValues(newValues);
-
-                        onChange(newValues.join(""));
+                        updateValues(newValues);
 
                         const lastIndex = Math.min(pastedValue.length, length) - 1;
 

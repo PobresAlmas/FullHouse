@@ -1,0 +1,35 @@
+services:
+  postgres-e2e:
+    image: postgres:18.1-alpine
+    container_name: fullhouse-e2e-postgres
+    environment:
+      POSTGRES_USER: fullhouse_e2e
+      POSTGRES_PASSWORD: fullhouse_e2e_local_only
+      POSTGRES_DB: fullhouse_e2e
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - fullhouse_e2e_postgres_data:/var/lib/postgresql
+    healthcheck:
+      test:
+        ["CMD-SHELL", 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  minio-e2e:
+    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z
+    container_name: fullhouse-e2e-minio
+    command: server /data --console-address ":9003"
+    environment:
+      MINIO_ROOT_USER: fullhouse_e2e
+      MINIO_ROOT_PASSWORD: fullhouse_e2e_minio_local_only
+    ports:
+      - "127.0.0.1:9002:9000"
+      - "127.0.0.1:9003:9003"
+    volumes:
+      - fullhouse_e2e_minio_data:/data
+
+volumes:
+  fullhouse_e2e_postgres_data:
+  fullhouse_e2e_minio_data:

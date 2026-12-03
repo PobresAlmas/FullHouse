@@ -61,10 +61,12 @@ export default function LoginForm() {
                 type="email"
                 placeholder="seuemail@email.com"
                 form={form}
+                testId="login-email"
             />
             <PasswordField
                 id="password"
                 label="Senha"
+                data-cy="login-password"
                 {...register("password")}
                 error={errors.password?.message}
             />
@@ -84,7 +86,7 @@ export default function LoginForm() {
 
             {errorMessage && <p className="text-red-500 text-sm text-center">{errorMessage}</p>}
 
-            <SubmitButton text="Entrar" disabled={!isValid || isSubmitting} />
+            <SubmitButton text="Entrar" disabled={!isValid || isSubmitting} testId="login-submit" />
 
             <div className="flex items-center gap-3 w-full">
                 <Separator className="flex-1" />

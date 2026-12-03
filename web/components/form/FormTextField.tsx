@@ -7,6 +7,7 @@ interface FormTextFieldProps<T extends FieldValues> {
     form: UseFormReturn<T>;
     type?: string;
     placeholder?: string;
+    testId?: string;
 }
 
 export default function FormTextField<T extends FieldValues>({
@@ -15,6 +16,7 @@ export default function FormTextField<T extends FieldValues>({
     type,
     placeholder,
     form,
+    testId,
 }: FormTextFieldProps<T>) {
     return (
         <TextField
@@ -22,6 +24,7 @@ export default function FormTextField<T extends FieldValues>({
             label={label}
             type={type}
             placeholder={placeholder}
+            data-cy={testId}
             {...form.register(name)}
             error={form.formState.errors[name]?.message as string}
         />
