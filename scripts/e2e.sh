@@ -122,6 +122,7 @@ rm -rf "$WEB_DIR/.next-e2e"
     cd "$WEB_DIR"
     env \
         E2E_TEST_DATABASE=1 \
+        NODE_ENV=production \
         API_URL="http://localhost:$API_PORT" \
         NEXT_TELEMETRY_DISABLED=1 \
         pnpm build
@@ -132,6 +133,7 @@ printf 'Iniciando frontend E2E na porta %s...\n' "$WEB_PORT"
     cd "$WEB_DIR"
     setsid env \
         E2E_TEST_DATABASE=1 \
+        NODE_ENV=production \
         API_URL="http://localhost:$API_PORT" \
         NEXT_TELEMETRY_DISABLED=1 \
         pnpm start --hostname 127.0.0.1 --port "$WEB_PORT" >"$RUNTIME_DIR/web.log" 2>&1 </dev/null &
