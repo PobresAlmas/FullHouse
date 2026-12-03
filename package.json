@@ -4,7 +4,11 @@
     "prepare": "husky",
     "start": "bash scripts/start.sh",
     "stop": "bash scripts/stop.sh",
-    "seed:demo": "bash scripts/seed-demo.sh"
+    "seed:demo": "bash scripts/seed-demo.sh",
+    "test:e2e": "bash scripts/e2e.sh",
+    "test:e2e:open": "bash scripts/e2e.sh --open",
+    "test:e2e:headless": "bash scripts/e2e.sh",
+    "test:e2e:smoke": "bash scripts/e2e.sh --spec cypress/e2e/auth/login.cy.ts"
   },
   "devDependencies": {
     "husky": "^9.1.7"

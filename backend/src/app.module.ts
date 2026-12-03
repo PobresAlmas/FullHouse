@@ -30,6 +30,8 @@ import { NotificationsModule } from "./notifications/notifications.module.js";
     imports: [
         ConfigModule.forRoot({
             isGlobal: true,
+            envFilePath: process.env.E2E_TEST_DATABASE === "1" ? "e2e.env" : ".env",
+            override: process.env.E2E_TEST_DATABASE === "1",
             validationSchema: Joi.object({
                 DATABASE_URL: Joi.string().required(),
                 JWT_SECRET: Joi.string().required(),
@@ -48,7 +50,11 @@ import { NotificationsModule } from "./notifications/notifications.module.js";
                 MINIO_REGION: Joi.string().required(),
             }),
         }),
-        ThrottlerModule.forRoot(APP_THROTTLER_OPTIONS),
+        ThrottlerModule.forRoot(
+            process.env.E2E_TEST_DATABASE === "1"
+                ? [{ ttl: 60_000, limit: 2_000 }]
+                : APP_THROTTLER_OPTIONS
+        ),
         UsersModule,
         PrismaModule,
         AuthModule,

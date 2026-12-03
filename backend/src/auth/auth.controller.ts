@@ -11,7 +11,12 @@ import { VerifyResetCodeDto } from "./dto/verify-reset-code.js";
 import { ResetPasswordDto } from "./dto/reset-password.dto.js";
 
 @Controller("auth")
-@Throttle({ default: { limit: 20, ttl: 60_000 } })
+@Throttle({
+    default: {
+        limit: process.env.E2E_TEST_DATABASE === "1" ? 2_000 : 20,
+        ttl: 60_000,
+    },
+})
 export class AuthController {
     constructor(private readonly service: AuthService) {}
 

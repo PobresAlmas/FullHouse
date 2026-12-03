@@ -20,6 +20,7 @@ if (
 }
 
 const nextConfig: NextConfig = {
+    distDir: process.env.E2E_TEST_DATABASE === "1" ? ".next-e2e" : ".next",
     async rewrites() {
         return [
             {
