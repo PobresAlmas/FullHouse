@@ -1,5 +1,5 @@
 import { ConfigService } from "@nestjs/config";
-import { Injectable } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import {
     GetBucketPolicyCommand,
     PutBucketPolicyCommand,
@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 
 @Injectable()
 export class StorageService {
+    private readonly logger = new Logger(StorageService.name);
     private readonly s3: S3Client;
     private pendingPublicPolicy: Promise<void> = Promise.resolve();
 
@@ -39,26 +40,33 @@ export class StorageService {
         const key = `${folder}/${randomUUID()}-${safeName}`;
         const bucket = this.configService.getOrThrow<string>("MINIO_BUCKET");
 
-        await this.s3.send(
-            new PutObjectCommand({
-                Bucket: bucket,
-                Key: key,
-                Body: file.buffer,
-                ContentType: file.mimetype,
-            })
-        );
+        try {
+            await this.s3.send(
+                new PutObjectCommand({
+                    Bucket: bucket,
+                    Key: key,
+                    Body: file.buffer,
+                    ContentType: file.mimetype,
+                })
+            );
+        } catch (error: unknown) {
+            this.logStorageFailure("put-object", error, bucket, folder);
+            throw error;
+        }
 
-        const managePublicPolicy = this.configService.get<boolean>(
-            "MINIO_MANAGE_PUBLIC_POLICY",
-            true
-        );
+        const managePublicPolicy = this.shouldManagePublicPolicy();
         if (managePublicPolicy && (folder === "avatars" || folder === "room-listings")) {
             // Concurrent uploads must not overwrite one another's bucket policy updates.
             const update = this.pendingPublicPolicy.then(() =>
                 this.allowPublicRead(bucket, folder)
             );
             this.pendingPublicPolicy = update.catch(() => undefined);
-            await update;
+            try {
+                await update;
+            } catch (error: unknown) {
+                this.logStorageFailure("manage-public-policy", error, bucket, folder);
+                throw error;
+            }
         }
 
         const configuredPublicUrlPrefix = this.configService.get<string>("MINIO_PUBLIC_URL_PREFIX");
@@ -68,6 +76,49 @@ export class StorageService {
         const publicEndpoint =
             this.configService.get<string>("MINIO_PUBLIC_ENDPOINT") ?? "http://localhost:9000";
         return `${publicEndpoint.replace(/\/+$/, "")}/${bucket}/${key}`;
+    }
+
+    private shouldManagePublicPolicy() {
+        const endpoint = new URL(this.configService.getOrThrow<string>("MINIO_ENDPOINT"));
+        if (endpoint.hostname.toLowerCase().endsWith(".supabase.co")) {
+            return false;
+        }
+
+        const configured = this.configService.get<unknown>("MINIO_MANAGE_PUBLIC_POLICY");
+        if (typeof configured === "boolean") return configured;
+        if (typeof configured === "string") {
+            const value = configured.trim().toLowerCase();
+            if (value === "true") return true;
+            if (value === "false") return false;
+        }
+
+        return true;
+    }
+
+    private logStorageFailure(operation: string, error: unknown, bucket: string, folder: string) {
+        const details =
+            typeof error === "object" && error !== null
+                ? {
+                      name: "name" in error ? error.name : undefined,
+                      code: "code" in error ? error.code : undefined,
+                      statusCode:
+                          "$metadata" in error &&
+                          typeof error.$metadata === "object" &&
+                          error.$metadata !== null &&
+                          "httpStatusCode" in error.$metadata
+                              ? error.$metadata.httpStatusCode
+                              : undefined,
+                  }
+                : {};
+        this.logger.error(
+            JSON.stringify({
+                event: "storage-operation-failed",
+                operation,
+                bucket,
+                folder,
+                ...details,
+            })
+        );
     }
 
     private async allowPublicRead(bucket: string, folder: "avatars" | "room-listings") {
