@@ -1,4 +1,5 @@
 import { BadRequestException, NotFoundException } from "@nestjs/common";
+import { Prisma } from "../../../src/generated/prisma/client.js";
 import { ExpensesService } from "../../../src/expenses/expenses.service.js";
 import type { ExpenseInsightsQueryDto } from "../../../src/expenses/dto/expense-insights-query.dto.js";
 
@@ -7,7 +8,7 @@ const USER_ID = "user-id";
 const ALICE_ID = "alice-participation";
 const BOB_ID = "bob-participation";
 
-const decimal = (value: string) => ({ toFixed: () => value });
+const decimal = (value: string) => new Prisma.Decimal(value);
 
 const alice = {
     id: ALICE_ID,
@@ -284,6 +285,68 @@ describe("ExpensesService.getHomeInsights", () => {
         expect(result.summary).toMatchObject({ dueAmount: "0.00", paidPercentage: null });
         expect(result.monthly.map(({ month }) => month)).toEqual(["2026-11", "2026-12", "2027-01"]);
         expect(result.members).toEqual([]);
+    });
+
+    it("rounds decimal values to cents and keeps populated months in chronological order", async () => {
+        repository.findInsightsExpenses.mockResolvedValue([
+            expense({
+                id: "january-expense",
+                description: "Água",
+                amount: "10.005",
+                dueDate: "2027-01-10",
+                status: "ABERTA",
+                payer: bob,
+                allocations: [allocation("january-alice", alice, "10.005", false)],
+            }),
+            expense({
+                id: "december-expense",
+                description: "Internet",
+                amount: "3.010",
+                dueDate: "2026-12-10",
+                status: "QUITADA",
+                payer: alice,
+                allocations: [
+                    allocation("december-alice", alice, "2.005", true),
+                    allocation("december-bob", bob, "1.005", false),
+                ],
+            }),
+        ]);
+
+        const result = await service.getHomeInsights(
+            HOME_ID,
+            USER_ID,
+            makeQuery({ from: "2026-12-01", to: "2027-01-31" })
+        );
+
+        expect(result.summary).toEqual({
+            dueAmount: "13.03",
+            paidAmount: "2.01",
+            pendingAmount: "11.02",
+            overdueAmount: "0.00",
+            paidPercentage: 15.43,
+            unallocatedExpenseCount: 0,
+            unallocatedExpenseAmount: "0.00",
+        });
+        expect(result.monthly).toEqual([
+            {
+                month: "2026-12",
+                dueAmount: "3.02",
+                paidAmount: "2.01",
+                pendingAmount: "1.01",
+                overdueAmount: "0.00",
+            },
+            {
+                month: "2027-01",
+                dueAmount: "10.01",
+                paidAmount: "0.00",
+                pendingAmount: "10.01",
+                overdueAmount: "0.00",
+            },
+        ]);
+        expect(result.members.map(({ name }) => name)).toEqual(["Aninha", "Beto"]);
+        expect(result.wholeBillsPaidByMember).toEqual([
+            { participationId: ALICE_ID, name: "Aninha", amount: "3.01", count: 1 },
+        ]);
     });
 
     it.each([

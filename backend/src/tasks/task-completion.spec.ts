@@ -21,10 +21,20 @@ describe("task recurrence", () => {
         ["2099-01-31T18:00:00.000Z", "2099-02-28T18:00:00.000Z"],
         ["2099-02-28T18:00:00.000Z", "2099-03-28T18:00:00.000Z"],
         ["2096-01-31T18:00:00.000Z", "2096-02-29T18:00:00.000Z"],
+        ["2099-12-31T18:00:00.000Z", "2100-01-31T18:00:00.000Z"],
     ])("clamps monthly dates to the current month's day when possible", (dueAt, expected) => {
         expect(getNextOccurrenceDate(new Date(dueAt), TaskPeriodicity.MENSAL)).toEqual(
             new Date(expected)
         );
+    });
+
+    it("rejects the custom periodicity with the existing message", () => {
+        expect(() =>
+            getNextOccurrenceDate(
+                new Date("2099-10-20T18:00:00.000Z"),
+                TaskPeriodicity.PERSONALIZADA
+            )
+        ).toThrowError(new Error("A frequência personalizada não pode ser recorrente."));
     });
 
     it("calculates the reminder lead time and handles missing or past reminders", () => {
