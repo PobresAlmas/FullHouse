@@ -1,0 +1,576 @@
+%% Diagrama integral do domínio do PDF anterior acrescido das implementações técnicas
+%% de Strategy, Builder, Observer, Adapter e da fachada HTTP existente.
+%% Classes marcadas como <<module>> representam módulos TypeScript, não classes runtime.
+classDiagram
+direction LR
+
+namespace Nucleo {
+    class Usuario {
+        -uuid id
+        -String codigoPessoal
+        -String nome
+        -String apelido
+        -String email
+        -String senhaHash
+        -StatusMoradia statusMoradia
+        +cadastrar() void
+        +login() boolean
+        +criarCasa() Casa
+        +buscarAnuncios() List~AnuncioQuarto~
+    }
+    class Casa {
+        -uuid id
+        -String nome
+        -String cidade
+        -String bairro
+        -StatusCasa status
+        +convidarUsuario() ConviteCasa
+        +fechar() void
+    }
+    class Participacao {
+        -uuid id
+        -Papel papel
+        -Date dataEntrada
+        -Date dataSaida
+        -List~Permissao~ permissoes
+        +concederPermissao() void
+        +revogarPermissao() void
+        +consultarSaldoDevedor() decimal
+    }
+    class ConviteCasa {
+        -uuid id
+        -String codigoPessoalConvidado
+        -StatusSolicitacao status
+        -DateTime expiraEm
+        +aceitar() void
+        +recusar() void
+    }
+}
+
+namespace Moradia {
+    class PerfilConvivenciaCasa {
+        -boolean aceitaPets
+        -boolean permiteFumar
+        -boolean aceitaVisitas
+        -boolean perfilPublico
+    }
+    class AnuncioQuarto {
+        -uuid id
+        -String titulo
+        -String descricao
+        -decimal valorMensal
+        -String cidade
+        -String bairro
+        -boolean exibirEndereco
+        -boolean exibirContato
+        -boolean ativo
+    }
+}
+
+namespace Convivencia {
+    class Pet {
+        -uuid id
+        -String nome
+        -String especie
+        -String raca
+        -Date dataNascimento
+    }
+    class RegraConvivencia {
+        -uuid id
+        -String titulo
+        -String descricao
+        -DateTime criadoEm
+    }
+    class ItemDespensa {
+        -uuid id
+        -String nome
+        -Propriedade propriedade
+        -Date dataValidade
+        +estaProximoDoVencimento() boolean
+    }
+    class Reuniao {
+        -uuid id
+        -String titulo
+        -String pauta
+        -DateTime dataHora
+        -StatusReuniao status
+        +reagendar() void
+        +cancelar() void
+    }
+    class Mensagem {
+        -uuid id
+        -String conteudo
+        -DateTime enviadaEm
+    }
+}
+
+namespace Tarefas {
+    class DefinicaoTarefa {
+        -uuid id
+        -String titulo
+        -String cor
+        -Escopo escopo
+        -Periodicidade periodicidade
+        -TipoAtribuicao tipoAtribuicao
+        -Date dataInicio
+        -Date dataFim
+        +proximoResponsavel() Participacao
+        +gerarInstancia() InstanciaTarefa
+    }
+    class FilaRodizio {
+        -int ordem
+        -boolean ativo
+    }
+    class InstanciaTarefa {
+        -uuid id
+        -Date dataPrevista
+        -DateTime prazoLimite
+        -StatusTarefa status
+        -DateTime concluidaEm
+        +concluir() void
+        +estaAtrasada() boolean
+    }
+    class SolicitacaoTrocaTarefa {
+        -uuid id
+        -TipoTroca tipo
+        -StatusSolicitacao status
+        -DateTime expiraEm
+        +aceitar() void
+        +recusar() void
+    }
+}
+
+namespace Financeiro {
+    class Subgrupo {
+        -uuid id
+        -String nome
+    }
+    class Despesa {
+        -uuid id
+        -Escopo escopo
+        -String descricao
+        -decimal valorTotal
+        -TipoDespesa tipo
+        -Date dataVencimento
+        -StatusDespesa status
+        -DateTime quitadaEm
+        +ratear() void
+        +atualizarStatus() void
+    }
+    class RateioDespesa {
+        -uuid id
+        -decimal valorDevido
+        -boolean pago
+        -DateTime pagoEm
+        +marcarComoPago() void
+    }
+    class ComprovantePagamento {
+        -uuid id
+        -String arquivoUrl
+        -TipoArquivo tipoArquivo
+    }
+    class FundoReserva {
+        -uuid id
+        -String nome
+        -TipoContribuicao tipoContribuicao
+        -decimal valorContribuicaoFixa
+        +contribuir() void
+        +usar() void
+        +consultarSaldo() decimal
+    }
+    class MovimentacaoFundo {
+        -uuid id
+        -TipoMovimentacao tipo
+        -decimal valor
+        -String motivo
+        -DateTime ocorridoEm
+    }
+}
+
+namespace Alertas {
+    class Lembrete {
+        -uuid id
+        -String titulo
+        -DateTime lembrarEm
+        -boolean enviado
+    }
+    class Notificacao {
+        -uuid id
+        -TipoNotificacao tipo
+        -String titulo
+        -String mensagem
+        -boolean lida
+        +marcarComoLida() void
+    }
+}
+
+namespace EnumeracoesDoDominio {
+    class StatusMoradia {
+        <<enumeration>>
+        MORANDO
+        PROCURANDO
+    }
+    class StatusCasa {
+        <<enumeration>>
+        ATIVA
+        FECHADA
+    }
+    class Papel {
+        <<enumeration>>
+        LIDER
+        ADMINISTRADOR
+        MORADOR
+    }
+    class Permissao {
+        <<enumeration>>
+        EDITAR_CONFIGURACOES
+        EDITAR_DADOS_CRITICOS
+    }
+    class StatusSolicitacao {
+        <<enumeration>>
+        PENDENTE
+        ACEITA
+        RECUSADA
+        EXPIRADA
+    }
+    class Escopo {
+        <<enumeration>>
+        CASA
+        INDIVIDUAL
+    }
+    class Periodicidade {
+        <<enumeration>>
+        DIARIA
+        SEMANAL
+        QUINZENAL
+        MENSAL
+        PERSONALIZADA
+    }
+    class TipoAtribuicao {
+        <<enumeration>>
+        FIXA
+        RODIZIO
+    }
+    class StatusTarefa {
+        <<enumeration>>
+        PENDENTE
+        CONCLUIDA
+        ATRASADA
+    }
+    class TipoTroca {
+        <<enumeration>>
+        PONTUAL
+        PERMANENTE
+    }
+    class TipoDespesa {
+        <<enumeration>>
+        FIXA
+        VARIAVEL
+    }
+    class StatusDespesa {
+        <<enumeration>>
+        ABERTA
+        QUITADA
+        CANCELADA
+    }
+    class TipoArquivo {
+        <<enumeration>>
+        IMAGEM
+        PDF
+    }
+    class TipoContribuicao {
+        <<enumeration>>
+        LIVRE
+        FIXA
+    }
+    class TipoMovimentacao {
+        <<enumeration>>
+        CONTRIBUICAO
+        USO
+    }
+    class Propriedade {
+        <<enumeration>>
+        COMUNITARIO
+        PRIVADO
+    }
+    class StatusReuniao {
+        <<enumeration>>
+        AGENDADA
+        CANCELADA
+        REALIZADA
+    }
+    class SituacaoPresenca {
+        <<enumeration>>
+        PENDENTE
+        CONFIRMADA
+        RECUSADA
+    }
+    class TipoNotificacao {
+        <<enumeration>>
+        VENCIMENTO
+        ATRASO
+        VALIDADE
+    }
+}
+
+%% Padrão Strategy implementado em backend/src/tasks/task-completion.ts
+%% PERSONALIZADA faz parte do tipo de periodicidade, mas não possui estratégia recorrente.
+namespace StrategyDeRecorrencia {
+    class RecurrenceStrategy {
+        <<interface>>
+        +nextOccurrence(dueAt: Date) Date
+    }
+    class DailyRecurrenceStrategy {
+        +nextOccurrence(dueAt: Date) Date
+    }
+    class WeeklyRecurrenceStrategy {
+        +nextOccurrence(dueAt: Date) Date
+    }
+    class BiweeklyRecurrenceStrategy {
+        +nextOccurrence(dueAt: Date) Date
+    }
+    class MonthlyRecurrenceStrategy {
+        +nextOccurrence(dueAt: Date) Date
+    }
+    class TaskCompletionModule {
+        <<module>>
+        +getNextOccurrenceDate(dueAt: Date, periodicity: TaskPeriodicity) Date
+        +planTaskCompletion(input) TaskCompletionPlan
+        -recurrenceStrategies Map~RecurrencePeriodicity, RecurrenceStrategy~
+    }
+    class TaskCompletionPlan {
+        <<type>>
+        +completedAt Date
+        +nextOccurrence NextOccurrencePlan | null
+    }
+    class NextOccurrencePlan {
+        <<type>>
+        +dueAt Date
+        +assigneeId String | null
+        +rotationOrder number | null
+        +reminder ReminderPlan | null
+    }
+    class ReminderPlan {
+        <<type>>
+        +userId String
+        +title String
+        +minutesBefore number
+    }
+}
+
+%% Padrão Builder implementado em backend/src/expenses/expense-insights.builder.ts
+namespace BuilderDeInsights {
+    class ExpensesService {
+        +getHomeInsights(homeId: String, userId: String, query: ExpenseInsightsQueryDto) Promise~object~
+    }
+    class ExpensesRepository {
+        +findInsightsExpenses(homeId: String, userId: String, from: String, to: String, subgroupId: String) Promise~ExpenseList~
+    }
+    class ExpenseInsightsQueryDto {
+        +from String
+        +to String
+        +participationId String | undefined
+        +subgroupId String | undefined
+        +status ExpenseInsightsStatus
+    }
+    class ExpenseInsightsBuilder {
+        -expenses ExpenseList
+        -query ExpenseInsightsQueryDto
+        -today String
+        +build() ExpenseInsightsResult
+        -selectAllocations()
+        -aggregateAllocations()
+        -aggregateWholeBills()
+        -sortOverdueAllocations()
+        -buildPeriod()
+        -buildSummary()
+        -buildMembers()
+        -buildWholeBills()
+        -buildMonthly()
+        -buildOverdueAllocations()
+    }
+    class ExpenseInsightsResult {
+        <<tipo inferido do retorno de build()>>
+        +period object
+        +summary object
+        +members List~MemberInsight~
+        +wholeBillsPaidByMember List~WholeBillInsight~
+        +monthly List~MonthlyInsight~
+        +overdueAllocations List~OverdueAllocationInsight~
+    }
+}
+
+%% Padrão Observer usado pelo chat com RxJS em backend/src/chat/chat.service.ts
+namespace ObserverDoChat {
+    class ChatService {
+        -streams Map~String, ChatMessageSubject~
+        +stream(residenceId: String, userId: String) StreamResult
+        +send(residenceId: String, userId: String, content: String) Promise~ChatMessage~
+        +isActiveMember(residenceId: String, memberId: String) Promise~boolean~
+    }
+    class ChatController {
+        +stream(residenceId: String, userId: String) MessageEventObservable
+        +send(residenceId: String, userId: String, content: String) Promise~ChatMessage~
+    }
+    class ChatMessage {
+        <<type>>
+        +id String
+        +content String
+        +sentAt Date
+        +author ChatAuthor
+    }
+    class ChatAuthor {
+        <<type>>
+        +memberId String
+        +name String
+    }
+    class ChatMessageSubject {
+        <<RxJS>>
+        +next(value: ChatMessage) void
+        +subscribe(observer) Subscription
+    }
+    class ChatMessageObservable {
+        <<RxJS>>
+        +subscribe(observer) Subscription
+    }
+    class MessageEventObservable {
+        +subscribe(observer) Subscription
+    }
+    class StreamResult {
+        +memberId String
+        +messages$ ChatMessageObservable
+    }
+}
+
+%% Adapter PostgreSQL configurado em backend/src/prisma/prisma.service.ts
+namespace AdapterDePersistencia {
+    class PrismaService {
+        <<adapter de infraestrutura>>
+        +PrismaService()
+    }
+    class PrismaClient {
+        <<Prisma externo>>
+    }
+    class PrismaPg {
+        <<adapter externo @prisma/adapter-pg>>
+        +PrismaPg(connectionString: String)
+    }
+}
+
+%% Cliente HTTP centralizado em web/services/api.ts (fachada simples do Axios;
+%% representação descritiva, sem afirmar que seja uma Facade GoF formal)
+namespace FachadaHttp {
+    class WebApiModule {
+        <<module>>
+        +api AxiosInstance
+        +baseURL String = /backend
+        +withCredentials boolean = true
+    }
+    class AxiosInstance {
+        <<Axios externo>>
+        +request(config)
+    }
+}
+
+%% Relações do diagrama de domínio anterior
+Usuario "1" --> "0..*" Casa : cria
+Casa "1" *-- "1..*" Participacao : abriga
+Usuario "1" --> "0..*" Participacao : possui
+Casa "1" --> "0..*" ConviteCasa : emite
+Usuario "0..1" --> "0..*" ConviteCasa : recebe
+Participacao "1" --> "0..*" ConviteCasa : envia
+
+Casa "1" *-- "0..1" PerfilConvivenciaCasa : mantém
+Casa "1" *-- "0..*" AnuncioQuarto : publica
+Participacao "1" --> "0..*" AnuncioQuarto : publica
+Usuario "1" --> "0..*" AnuncioQuarto : busca
+Casa "1" *-- "0..*" Pet : abriga
+Participacao "0..1" --> "0..*" Pet : é dono de
+Casa "1" *-- "0..*" RegraConvivencia : publica no mural
+Participacao "1" --> "0..*" RegraConvivencia : cadastra ou altera
+Casa "1" *-- "0..*" ItemDespensa : estoca
+Casa "1" *-- "0..*" Reuniao : agenda
+Participacao "1" --> "0..*" Reuniao : marca presença
+Usuario "1" --> "0..*" Reuniao : reúne
+Casa "1" *-- "0..*" Mensagem : mantém
+Participacao "1" --> "0..*" Mensagem : envia
+Usuario "1" --> "0..*" Mensagem : recebe
+
+Casa "1" *-- "0..*" DefinicaoTarefa : organiza
+Participacao "0..1" --> "0..*" DefinicaoTarefa : responsável fixo
+DefinicaoTarefa "1" *-- "0..*" FilaRodizio : ordena
+Participacao "1" --> "0..*" FilaRodizio : ocupa posição
+DefinicaoTarefa "1" *-- "0..*" InstanciaTarefa : gera
+Participacao "0..1" --> "0..*" InstanciaTarefa : é responsável por
+InstanciaTarefa "1" --> "0..*" SolicitacaoTrocaTarefa : pode ser trocada
+Participacao "1" --> "0..*" SolicitacaoTrocaTarefa : solicita
+Participacao "1" --> "0..*" SolicitacaoTrocaTarefa : recebe
+
+Casa "1" *-- "0..1" FundoReserva : mantém
+FundoReserva "1" *-- "0..*" MovimentacaoFundo : registra
+Participacao "1" --> "0..*" MovimentacaoFundo : realiza
+Participacao "0..1" --> "0..*" Subgrupo : organiza
+Casa "1" *-- "0..*" Subgrupo : possui
+Subgrupo "0..1" --> "0..*" Despesa : restringe rateio de
+Casa "1" *-- "0..*" Despesa : mantém
+Participacao "0..1" --> "0..*" Despesa : pagou a conta
+Participacao "1" --> "0..*" Despesa : lança individual
+Despesa "1" *-- "1..*" RateioDespesa : divide-se em
+Participacao "1" --> "0..*" RateioDespesa : deve
+RateioDespesa "1" *-- "0..1" ComprovantePagamento : é comprovado por
+
+Usuario "1" --> "0..*" Notificacao : recebe
+Usuario "1" --> "0..*" Lembrete : agenda
+InstanciaTarefa "0..1" --> "0..*" Lembrete : lembra
+Despesa "0..1" --> "0..*" Lembrete : lembra
+
+%% Tipos de domínio usados como atributos
+Usuario ..> StatusMoradia
+Casa ..> StatusCasa
+Participacao ..> Papel
+Participacao ..> Permissao
+ConviteCasa ..> StatusSolicitacao
+DefinicaoTarefa ..> Escopo
+DefinicaoTarefa ..> Periodicidade
+DefinicaoTarefa ..> TipoAtribuicao
+InstanciaTarefa ..> StatusTarefa
+SolicitacaoTrocaTarefa ..> TipoTroca
+SolicitacaoTrocaTarefa ..> StatusSolicitacao
+Despesa ..> Escopo
+Despesa ..> TipoDespesa
+Despesa ..> StatusDespesa
+RateioDespesa ..> TipoArquivo
+FundoReserva ..> TipoContribuicao
+MovimentacaoFundo ..> TipoMovimentacao
+ItemDespensa ..> Propriedade
+Reuniao ..> StatusReuniao
+Notificacao ..> TipoNotificacao
+
+%% Relações do Strategy de recorrência
+TaskCompletionModule ..> RecurrenceStrategy : seleciona por periodicidade
+DailyRecurrenceStrategy ..|> RecurrenceStrategy
+WeeklyRecurrenceStrategy ..|> RecurrenceStrategy
+BiweeklyRecurrenceStrategy ..|> RecurrenceStrategy
+MonthlyRecurrenceStrategy ..|> RecurrenceStrategy
+TaskCompletionModule ..> TaskCompletionPlan : produz
+TaskCompletionModule ..> DefinicaoTarefa : usa periodicidade e atribuição
+
+%% Relações do Builder de insights
+ExpensesService --> ExpensesRepository : consulta despesas
+ExpensesService --> ExpenseInsightsBuilder : delega montagem
+ExpenseInsightsBuilder --> ExpenseInsightsQueryDto : lê filtros
+ExpenseInsightsBuilder ..> ExpenseInsightsResult : constrói
+ExpensesRepository ..> Despesa : consulta dados
+
+%% Relações do Observer de chat
+ChatController --> ChatService : delega REST e SSE
+ChatService o--> ChatMessageSubject : mantém por conversa
+ChatMessageSubject --|> ChatMessageObservable
+ChatService ..> ChatMessage : publica mensagens
+ChatService ..> StreamResult : retorna associação e stream
+ChatController ..> MessageEventObservable : transmite SSE
+
+%% Relações do Adapter de persistência e da fachada HTTP
+PrismaService --|> PrismaClient
+PrismaService ..> PrismaPg : configura adapter PostgreSQL
+WebApiModule --> AxiosInstance : configura e intercepta respostas
