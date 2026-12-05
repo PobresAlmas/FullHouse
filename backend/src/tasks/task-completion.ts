@@ -1,5 +1,55 @@
 type TaskPeriodicity = "DIARIA" | "SEMANAL" | "QUINZENAL" | "MENSAL" | "PERSONALIZADA";
 type TaskAssignmentType = "FIXA" | "RODIZIO";
+type RecurrencePeriodicity = Exclude<TaskPeriodicity, "PERSONALIZADA">;
+
+interface RecurrenceStrategy {
+    nextOccurrence(dueAt: Date): Date;
+}
+
+class DailyRecurrenceStrategy implements RecurrenceStrategy {
+    nextOccurrence(dueAt: Date) {
+        const nextDueAt = new Date(dueAt);
+        nextDueAt.setUTCDate(nextDueAt.getUTCDate() + 1);
+        return nextDueAt;
+    }
+}
+
+class WeeklyRecurrenceStrategy implements RecurrenceStrategy {
+    nextOccurrence(dueAt: Date) {
+        const nextDueAt = new Date(dueAt);
+        nextDueAt.setUTCDate(nextDueAt.getUTCDate() + 7);
+        return nextDueAt;
+    }
+}
+
+class BiweeklyRecurrenceStrategy implements RecurrenceStrategy {
+    nextOccurrence(dueAt: Date) {
+        const nextDueAt = new Date(dueAt);
+        nextDueAt.setUTCDate(nextDueAt.getUTCDate() + 14);
+        return nextDueAt;
+    }
+}
+
+class MonthlyRecurrenceStrategy implements RecurrenceStrategy {
+    nextOccurrence(dueAt: Date) {
+        const nextDueAt = new Date(dueAt);
+        const dayOfMonth = nextDueAt.getUTCDate();
+        nextDueAt.setUTCDate(1);
+        nextDueAt.setUTCMonth(nextDueAt.getUTCMonth() + 1);
+        const lastDayOfMonth = new Date(
+            Date.UTC(nextDueAt.getUTCFullYear(), nextDueAt.getUTCMonth() + 1, 0)
+        ).getUTCDate();
+        nextDueAt.setUTCDate(Math.min(dayOfMonth, lastDayOfMonth));
+        return nextDueAt;
+    }
+}
+
+const recurrenceStrategies: Record<RecurrencePeriodicity, RecurrenceStrategy> = {
+    DIARIA: new DailyRecurrenceStrategy(),
+    SEMANAL: new WeeklyRecurrenceStrategy(),
+    QUINZENAL: new BiweeklyRecurrenceStrategy(),
+    MENSAL: new MonthlyRecurrenceStrategy(),
+};
 
 export type TaskCompletionPlan = {
     completedAt: Date;
@@ -67,33 +117,12 @@ export function planTaskCompletion(input: {
 }
 
 export function getNextOccurrenceDate(dueAt: Date, periodicity: TaskPeriodicity) {
-    const nextDueAt = new Date(dueAt);
-
-    switch (periodicity) {
-        case "DIARIA":
-            nextDueAt.setUTCDate(nextDueAt.getUTCDate() + 1);
-            return nextDueAt;
-        case "SEMANAL":
-            nextDueAt.setUTCDate(nextDueAt.getUTCDate() + 7);
-            return nextDueAt;
-        case "QUINZENAL":
-            nextDueAt.setUTCDate(nextDueAt.getUTCDate() + 14);
-            return nextDueAt;
-        case "MENSAL": {
-            const dayOfMonth = nextDueAt.getUTCDate();
-            nextDueAt.setUTCDate(1);
-            nextDueAt.setUTCMonth(nextDueAt.getUTCMonth() + 1);
-            const lastDayOfMonth = new Date(
-                Date.UTC(nextDueAt.getUTCFullYear(), nextDueAt.getUTCMonth() + 1, 0)
-            ).getUTCDate();
-            nextDueAt.setUTCDate(Math.min(dayOfMonth, lastDayOfMonth));
-            return nextDueAt;
-        }
-        case "PERSONALIZADA":
-            throw new Error("A frequência personalizada não pode ser recorrente.");
-        default:
-            throw new Error(`Frequência de recorrência não suportada: ${periodicity}.`);
+    if (periodicity === "PERSONALIZADA") {
+        throw new Error("A frequência personalizada não pode ser recorrente.");
     }
+    const strategy = recurrenceStrategies[periodicity as RecurrencePeriodicity];
+    if (!strategy) throw new Error(`Frequência de recorrência não suportada: ${periodicity}.`);
+    return strategy.nextOccurrence(dueAt);
 }
 
 export function getReminderLeadMinutes(dueAt: Date, reminderAt: Date | undefined) {
