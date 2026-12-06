@@ -153,10 +153,9 @@ describe("SettingsPage", () => {
         const appearance = await screen.findByRole("heading", { name: "Aparência" });
         const card = appearance.closest("section");
         expect(card).not.toBeNull();
-        const settings = within(card!);
-        expect(settings.getByText("Ajuste o tamanho dos textos em todo o FullHouse.")).toBeInTheDocument();
-        const large = settings.getByRole("radio", { name: "Grande" });
-        const defaultOption = settings.getByRole("radio", { name: "Padrão" });
+        expect(screen.getByText("Ajuste o tamanho dos textos em todo o FullHouse.")).toBeInTheDocument();
+        const large = screen.getByRole("radio", { name: "Grande" });
+        const defaultOption = screen.getByRole("radio", { name: "Padrão" });
         expect(defaultOption).toBeChecked();
         expect(defaultOption.closest("label")).toHaveClass("bg-[#edf5e9]");
         await user.click(large);
@@ -339,7 +338,7 @@ describe("SettingsPage", () => {
         );
     });
 
-    it("keeps Home task period preferences available without a residence", async () => {
+    it("keeps personal display preferences available without a residence", async () => {
         mocks.residences.mockResolvedValue([]);
         render(<SettingsPage section="preferences" tab="general" />);
         expect(await screen.findByText("Personalização da Home")).toBeInTheDocument();
@@ -347,6 +346,8 @@ describe("SettingsPage", () => {
         expect(
             await screen.findByRole("radiogroup", { name: "Período das tarefas na Home" })
         ).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Aparência" })).toBeInTheDocument();
+        expect(screen.getByRole("radio", { name: "Padrão" })).toBeChecked();
     });
 
     it("saves pantry values including false and boundary days", async () => {

@@ -57,6 +57,8 @@ import type {
     ResidencePreferencesUpdate,
 } from "@/features/settings/api/settings.api";
 import { PreferencesPanel } from "@/features/settings/components/PreferencesPanel";
+import { TextSizeRadioGroup } from "@/features/accessibility/components/TextSizeRadioGroup";
+import { useTextSize } from "@/providers/TextSizeProvider";
 import { ProfileSettingsContent } from "@/features/profile/components/ProfilePage";
 import { HomeTaskPeriodCard } from "@/features/profile/components/HomeTaskPeriodCard";
 import {
@@ -163,6 +165,7 @@ export function SettingsPage({
     tab: PreferenceTab;
 }) {
     const { user, loading: authLoading } = useAuth();
+    const textSize = useTextSize();
     const userId = user?.id;
     const [residenceState, setResidenceState] = useState<{
         userId: string;
@@ -657,6 +660,30 @@ export function SettingsPage({
                                         error={homeTaskPeriodError}
                                         onChange={(period) => void saveHomeTaskPeriod(period)}
                                     />
+                                    <section
+                                        aria-labelledby="appearance-heading"
+                                        className={`${cardClass} mt-4`}
+                                    >
+                                        <h2 id="appearance-heading" className="font-semibold">
+                                            Aparência
+                                        </h2>
+                                        <p className="mt-1 text-sm text-[#6f6873]">
+                                            Ajuste o tamanho dos textos em todo o FullHouse.
+                                        </p>
+                                        <div className="mt-4">
+                                            <TextSizeRadioGroup
+                                                value={textSize.textSize}
+                                                onChange={(next) => void textSize.setTextSize(next)}
+                                                disabled={textSize.loading || textSize.saving}
+                                                name="settings-text-size"
+                                            />
+                                        </div>
+                                        {textSize.error && (
+                                            <p role="alert" className="mt-2 text-sm text-red-700">
+                                                {textSize.error}
+                                            </p>
+                                        )}
+                                    </section>
                                 </>
                             ) : !residence ? (
                                 <div className={cardClass}>

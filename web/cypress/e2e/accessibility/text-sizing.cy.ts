@@ -10,9 +10,12 @@ describe("Preferência de tamanho do texto", () => {
         });
         cy.intercept("GET", "/backend/residences", { body: [] });
         cy.intercept("GET", "/backend/users/me/home-task-period", { body: { period: "DAY" } });
-        cy.intercept("GET", "/backend/notifications", {
-            body: { items: [], unreadCount: 0, nextCursor: null },
-        });
+        cy.intercept(
+            { method: "GET", pathname: "/backend/notifications" },
+            {
+                body: { items: [], unreadCount: 0, nextCursor: null },
+            }
+        );
         cy.intercept("GET", "/backend/notifications/stream", {
             statusCode: 200,
             headers: { "content-type": "text/event-stream" },
