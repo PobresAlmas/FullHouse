@@ -22,6 +22,37 @@ export function weekStart(day: string) {
     return date.toISOString().slice(0, 10);
 }
 
+export type HomeTaskPeriod = "DAY" | "WEEK" | "MONTH";
+
+export function getHomeTaskPeriodBounds(period: HomeTaskPeriod, today: string) {
+    if (period === "DAY") {
+        const end = new Date(`${today}T00:00:00.000Z`);
+        end.setUTCDate(end.getUTCDate() + 1);
+        return { start: today, end: end.toISOString().slice(0, 10) };
+    }
+    if (period === "WEEK") {
+        const start = weekStart(today);
+        const end = new Date(`${start}T00:00:00.000Z`);
+        end.setUTCDate(end.getUTCDate() + 7);
+        return { start, end: end.toISOString().slice(0, 10) };
+    }
+    const start = `${today.slice(0, 7)}-01`;
+    const nextMonth = new Date(`${start}T00:00:00.000Z`);
+    nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
+    return { start, end: nextMonth.toISOString().slice(0, 10) };
+}
+
+export function getHomeTasksForPeriod<
+    T extends { dueAt: string; status: string },
+>(tasks: T[], period: HomeTaskPeriod, today: string) {
+    const { start, end } = getHomeTaskPeriodBounds(period, today);
+    return tasks.filter((task) => {
+        if (task.status === "CONCLUIDA" || task.status === "CANCELADA") return false;
+        const due = dayOf(task.dueAt) ?? "";
+        return due >= start && due < end;
+    });
+}
+
 export function getHomeTaskMetrics<
     T extends {
         dueAt: string;
