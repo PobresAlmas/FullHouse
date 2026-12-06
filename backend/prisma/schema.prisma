@@ -713,6 +713,7 @@ model pet {
   casa_id                    String        @db.Uuid
   nome                       String        @db.VarChar(100)
   especie                    String        @db.VarChar(100)
+  especie_personalizada      Boolean       @default(false)
   raca                       String?       @db.VarChar(100)
   data_nascimento            DateTime?     @db.Date
   foto_url                   String?       @db.VarChar(500)
@@ -854,6 +855,8 @@ model usuario {
   foto_url                          String?                       @db.VarChar(500)
   cor_avatar                        String                        @default("#e8f3e8") @db.VarChar(7)
   status_moradia                    status_moradia_enum           @default(PROCURANDO)
+  periodo_tarefas_home              periodo_tarefas_home_enum     @default(DAY)
+  tamanho_texto                     tamanho_texto_enum            @default(DEFAULT)
   anonimizado_em                    DateTime?                     @db.Timestamptz(6)
   excluido_em                       DateTime?                     @db.Timestamptz(6)
   casa                              casa[]
@@ -1172,4 +1175,16 @@ enum voto_enum {
   APROVAR
   REJEITAR
   ABSTER
+}
+
+enum periodo_tarefas_home_enum {
+  DAY
+  WEEK
+  MONTH
+}
+
+enum tamanho_texto_enum {
+  DEFAULT
+  LARGE
+  EXTRA_LARGE
 }
