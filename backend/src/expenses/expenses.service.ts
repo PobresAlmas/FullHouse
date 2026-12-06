@@ -162,6 +162,13 @@ export class ExpensesService {
         return this.repository.updateSubgroup(id, userId, data);
     }
 
+    async deleteSubgroup(id: string, userId: string) {
+        const subgroup = await this.repository.findSubgroupForUser(id, userId);
+        if (!subgroup) throw new NotFoundException("O subgrupo não está disponível.");
+        await this.residenceAccess.requireCreateEditPermission(subgroup.casa_id, userId);
+        return this.repository.deleteSubgroup(id, userId);
+    }
+
     async create(data: CreateExpenseDto, userId: string) {
         if (data.recurrence) {
             if (!isValidExpenseDateOnly(data.date)) {

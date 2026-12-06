@@ -300,6 +300,34 @@ export class ExpenseHouseRepository {
         });
     }
 
+    async deleteSubgroup(id: string, userId: string) {
+        const subgroup = await this.prisma.subgrupo.findFirst({
+            where: {
+                id,
+                excluido_em: null,
+                casa: {
+                    status: "ATIVA",
+                    excluido_em: null,
+                    participacao: { some: { usuario_id: userId, data_saida: null } },
+                },
+            },
+            select: {
+                id: true,
+                participacao: { select: { usuario_id: true } },
+            },
+        });
+        if (!subgroup) throw new NotFoundException("O subgrupo não está disponível.");
+        if (subgroup.participacao.usuario_id !== userId) {
+            throw new ForbiddenException("Somente quem criou o subgrupo pode excluí-lo.");
+        }
+
+        await this.prisma.subgrupo.update({
+            where: { id },
+            data: { excluido_em: new Date() },
+        });
+        return { id, deleted: true };
+    }
+
     findHomeForUser(homeId: string, userId: string) {
         return this.prisma.casa.findFirst({
             where: {

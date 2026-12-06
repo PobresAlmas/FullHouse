@@ -9,6 +9,7 @@ export interface ExpenseSubgroup {
     memberIds?: string[];
     memberDetails?: { id: string; name: string }[];
     canEdit?: boolean;
+    description?: string | null;
 }
 
 export interface ExpenseHome {
@@ -222,6 +223,11 @@ export async function updateExpenseSubgroup(
     data: CreateExpenseSubgroupInput
 ): Promise<ExpenseSubgroup> {
     const response = await api.put<ExpenseSubgroup>(`/expenses/subgroups/${id}`, data);
+    return response.data;
+}
+
+export async function deleteExpenseSubgroup(id: string): Promise<{ id: string; deleted: boolean }> {
+    const response = await api.delete<{ id: string; deleted: boolean }>(`/expenses/subgroups/${id}`);
     return response.data;
 }
 

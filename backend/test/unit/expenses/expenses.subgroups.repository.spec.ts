@@ -140,3 +140,56 @@ describe("ExpensesRepository.updateSubgroup", () => {
         expect(tx.membro_subgrupo.updateMany).not.toHaveBeenCalled();
     });
 });
+
+describe("ExpensesRepository.deleteSubgroup", () => {
+    function setup(subgroup: unknown = {
+        id: "subgroup-id",
+        participacao: { usuario_id: "creator-user" },
+    }) {
+        const subgrupo = {
+            findFirst: vi.fn().mockResolvedValue(subgroup),
+            update: vi.fn().mockResolvedValue({}),
+        };
+        const repository = new ExpensesRepository({ subgrupo } as never);
+        return { repository, subgrupo };
+    }
+
+    it("soft-deletes only the subgroup row and keeps related historical records", async () => {
+        const { repository, subgrupo } = setup();
+
+        await expect(repository.deleteSubgroup("subgroup-id", "creator-user")).resolves.toEqual({
+            id: "subgroup-id",
+            deleted: true,
+        });
+        expect(subgrupo.findFirst).toHaveBeenCalledWith({
+            where: {
+                id: "subgroup-id",
+                excluido_em: null,
+                casa: {
+                    status: "ATIVA",
+                    excluido_em: null,
+                    participacao: { some: { usuario_id: "creator-user", data_saida: null } },
+                },
+            },
+            select: { id: true, participacao: { select: { usuario_id: true } } },
+        });
+        expect(subgrupo.update).toHaveBeenCalledWith({
+            where: { id: "subgroup-id" },
+            data: { excluido_em: expect.any(Date) },
+        });
+    });
+
+    it("rejects deletion from a different residence or for a non-creator", async () => {
+        const unavailable = setup(null);
+        await expect(
+            unavailable.repository.deleteSubgroup("subgroup-id", "other-user")
+        ).rejects.toThrow("O subgrupo não está disponível.");
+        expect(unavailable.subgrupo.update).not.toHaveBeenCalled();
+
+        const forbidden = setup({ id: "subgroup-id", participacao: { usuario_id: "creator-user" } });
+        await expect(
+            forbidden.repository.deleteSubgroup("subgroup-id", "other-user")
+        ).rejects.toThrow("Somente quem criou o subgrupo pode excluí-lo.");
+        expect(forbidden.subgrupo.update).not.toHaveBeenCalled();
+    });
+});

@@ -2,20 +2,17 @@
 import { LoadingPlaceholder } from "@/components/ui/loading-placeholder";
 import Link from "next/link";
 import { jsPDF } from "jspdf";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { BarChart3, Check, Download, House, Plus, Wallet } from "lucide-react";
 import {
-    createExpenseSubgroup,
     createExpense,
     deleteExpense,
-    getAllExpenseSubgroups,
     getExpenseSubgroups,
     getExpenseHomes,
     getExpenseHomeMembers,
     getExpenses,
     setExpensePaymentStatus,
-    updateExpenseSubgroup,
     uploadExpenseProof,
     updateExpense,
 } from "@/features/expenses/api/expenses.api";
@@ -30,7 +27,6 @@ import type {
     Expense,
     ExpenseSubgroup,
     ExpenseHome,
-    ExpenseHomeMember,
     ExpenseScope,
     ExpenseReminder,
 } from "@/features/expenses/api/expenses.api";
@@ -41,8 +37,6 @@ import { ExpenseRecurrenceModal } from "@/features/expenses/components/ExpenseRe
 import { ExpenseModal } from "@/features/expenses/components/ExpenseFormModal";
 import { ExpenseSummaryDialog } from "@/features/expenses/components/ExpenseSummaryDialog";
 import { ExpenseReminderModal } from "@/features/expenses/components/ExpenseReminderModal";
-import { SubgroupModal } from "@/features/expenses/components/SubgroupModal";
-import { SubgroupListModal } from "@/features/expenses/components/SubgroupListModal";
 import { SummaryCard } from "@/features/expenses/components/FinanceSummaryCard";
 import { CalendarWidget } from "@/features/expenses/components/FinanceCalendarWidget";
 import { ExpenseRow } from "@/features/expenses/components/FinanceExpenseRow";
@@ -50,16 +44,6 @@ import { DeleteExpenseDialog } from "@/features/expenses/components/FinanceDelet
 
 type FormState = CreateExpenseInput;
 type ExpenseSummaryModal = "PENDING" | "PAID_THIS_MONTH" | "LAST_3_MONTHS";
-type SubgroupExpenseDraft = Pick<
-    CreateExpenseInput,
-    | "description"
-    | "amount"
-    | "date"
-    | "paymentDate"
-    | "paymentStatus"
-    | "allocations"
-    | "recurrence"
->;
 type ModalState = { mode: "create" } | { mode: "edit"; expense: Expense } | null;
 type ReminderDialogState = { expenseId: string | null; mode: "create" | "view" | "edit" } | null;
 
@@ -137,21 +121,7 @@ export default function FinancePage() {
     const [reportLoading, setReportLoading] = useState(false);
     const [modal, setModal] = useState<ModalState>(null);
     const [recurrenceExpense, setRecurrenceExpense] = useState<Expense | null>(null);
-    const [subgroupModalOpen, setSubgroupModalOpen] = useState(false);
-    const [subgroupName, setSubgroupName] = useState("");
-    const [subgroupExpenseDrafts, setSubgroupExpenseDrafts] = useState<SubgroupExpenseDraft[]>([]);
-    const [editingSubgroup, setEditingSubgroup] = useState<ExpenseSubgroup | null>(null);
-    const [subgroupHomeId, setSubgroupHomeId] = useState("");
-    const [homeMembers, setHomeMembers] = useState<ExpenseHomeMember[]>([]);
-    const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
-    const [membersLoading, setMembersLoading] = useState(false);
-    const [subgroupSaving, setSubgroupSaving] = useState(false);
-    const [subgroupError, setSubgroupError] = useState("");
-    const [subgroupViewerOpen, setSubgroupViewerOpen] = useState(false);
-    const [allSubgroups, setAllSubgroups] = useState<ExpenseSubgroup[]>([]);
-    const [allSubgroupsLoading, setAllSubgroupsLoading] = useState(false);
     const [reminderDialog, setReminderDialog] = useState<ReminderDialogState>(null);
-    const memberRequest = useRef(0);
     const [expenseToDelete, setExpenseToDelete] = useState<Expense | null>(null);
     const [form, setForm] = useState<FormState>(initialForm);
     const [saving, setSaving] = useState(false);
@@ -215,26 +185,10 @@ export default function FinancePage() {
         );
     }, [expenses, scope, showOverdue]);
 
-    async function loadHomeMembers(homeId: string) {
-        const requestId = ++memberRequest.current;
-        setMembersLoading(true);
-        setHomeMembers([]);
-        try {
-            const members = await getExpenseHomeMembers(homeId);
-            if (memberRequest.current === requestId) setHomeMembers(members);
-        } catch (loadError: unknown) {
-            if (memberRequest.current === requestId) setSubgroupError(getErrorMessage(loadError));
-        } finally {
-            if (memberRequest.current === requestId) setMembersLoading(false);
-        }
-    }
-
     useEffect(() => {
         if (
             !modal &&
             !expenseToDelete &&
-            !subgroupModalOpen &&
-            !subgroupViewerOpen &&
             !reminderDialog &&
             !summaryModal
         )
@@ -243,8 +197,6 @@ export default function FinancePage() {
             if (event.key === "Escape") {
                 setModal(null);
                 setExpenseToDelete(null);
-                setSubgroupModalOpen(false);
-                setSubgroupViewerOpen(false);
                 setReminderDialog(null);
                 setSummaryModal(null);
             }
@@ -254,8 +206,6 @@ export default function FinancePage() {
     }, [
         modal,
         expenseToDelete,
-        subgroupModalOpen,
-        subgroupViewerOpen,
         reminderDialog,
         summaryModal,
     ]);
@@ -687,48 +637,6 @@ export default function FinancePage() {
         setModal({ mode: "create" });
     }
 
-    function openSubgroupModal() {
-        const defaultHome = editableHomes[0];
-        if (!defaultHome) return;
-        setEditingSubgroup(null);
-        setSubgroupExpenseDrafts([]);
-        setSubgroupName("");
-        setSubgroupHomeId(defaultHome.id);
-        setHomeMembers([]);
-        setSelectedMemberIds([]);
-        setSubgroupError("");
-        setSubgroupModalOpen(true);
-        void loadHomeMembers(defaultHome.id);
-    }
-
-    function openEditSubgroup(group: ExpenseSubgroup) {
-        if (!canEditHomeContent(group.homeId) || !group.canEdit) return;
-        setSubgroupViewerOpen(false);
-        setEditingSubgroup(group);
-        setSubgroupExpenseDrafts([]);
-        setSubgroupName(group.name);
-        setSubgroupHomeId(group.homeId);
-        setHomeMembers([]);
-        setSelectedMemberIds(
-            group.memberIds ?? group.memberDetails?.map((member) => member.id) ?? []
-        );
-        setSubgroupError("");
-        setSubgroupModalOpen(true);
-        void loadHomeMembers(group.homeId);
-    }
-
-    async function openAllSubgroups() {
-        setSubgroupViewerOpen(true);
-        setAllSubgroupsLoading(true);
-        try {
-            setAllSubgroups(await getAllExpenseSubgroups());
-        } catch (loadError: unknown) {
-            setError(getErrorMessage(loadError));
-        } finally {
-            setAllSubgroupsLoading(false);
-        }
-    }
-
     function openReminder(expense?: Expense) {
         if (expense && !canEditExpenseContent(expense) && !expense.reminder) return;
         if (!expense && !expenses.some(canEditExpenseContent)) return;
@@ -794,83 +702,6 @@ export default function FinancePage() {
             setError(getErrorMessage(uploadError));
         } finally {
             setProofUploadingIds((ids) => ids.filter((id) => id !== expense.id));
-        }
-    }
-
-    async function handleCreateSubgroup(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-        setSubgroupError("");
-        if (!canEditHomeContent(subgroupHomeId)) {
-            setSubgroupError("Você não tem permissão para editar o conteúdo desta casa.");
-            return;
-        }
-        if (!subgroupName.trim()) {
-            setSubgroupError("Informe o nome do subgrupo.");
-            return;
-        }
-        if (selectedMemberIds.length === 0) {
-            setSubgroupError("Selecione pelo menos um morador.");
-            return;
-        }
-        setSubgroupSaving(true);
-        try {
-            const input = {
-                homeId: subgroupHomeId,
-                name: subgroupName.trim(),
-                memberIds: selectedMemberIds,
-            };
-            const saved = editingSubgroup
-                ? await updateExpenseSubgroup(editingSubgroup.id, input)
-                : await createExpenseSubgroup(input);
-            setSubgroups((items) => {
-                const next = editingSubgroup
-                    ? items.map((item) => (item.id === saved.id ? saved : item))
-                    : [...items, saved];
-                return next.sort((a, b) => a.name.localeCompare(b.name));
-            });
-            setAllSubgroups((items) => {
-                const next = editingSubgroup
-                    ? items.map((item) => (item.id === saved.id ? saved : item))
-                    : [...items, saved];
-                return next.sort((a, b) => a.name.localeCompare(b.name));
-            });
-            const createdExpenses: Expense[] = [];
-            const failedDrafts: SubgroupExpenseDraft[] = [];
-            for (const draft of subgroupExpenseDrafts) {
-                try {
-                    const created = await createExpense({
-                        ...draft,
-                        homeId: saved.homeId,
-                        subgroupId: saved.id,
-                        scope: "HOME",
-                    });
-                    createdExpenses.push(created);
-                } catch {
-                    failedDrafts.push(draft);
-                }
-            }
-            if (createdExpenses.length) {
-                setExpenses((items) => sortExpenses([...items, ...createdExpenses]));
-            }
-            setSubgroupExpenseDrafts(failedDrafts);
-            if (failedDrafts.length) {
-                setEditingSubgroup(saved);
-                setSubgroupError(
-                    `O subgrupo foi salvo, mas ${failedDrafts.length} ${failedDrafts.length === 1 ? "despesa não foi salva" : "despesas não foram salvas"}. Revise os dados e tente novamente.`
-                );
-                return;
-            }
-            setSubgroupModalOpen(false);
-            setNotice({
-                message: editingSubgroup
-                    ? `Subgrupo “${saved.name}” atualizado com sucesso.`
-                    : `Subgrupo “${saved.name}” criado com sucesso.`,
-            });
-            setEditingSubgroup(null);
-        } catch (createError: unknown) {
-            setSubgroupError(getErrorMessage(createError));
-        } finally {
-            setSubgroupSaving(false);
         }
     }
 
@@ -1356,22 +1187,6 @@ export default function FinancePage() {
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={() => void openAllSubgroups()}
-                                    disabled={loading || homes.length === 0}
-                                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#4e812f] px-3 py-2 text-[11px] font-medium text-[#3e6b25] hover:bg-[#f0f7ec] disabled:cursor-not-allowed disabled:opacity-50"
-                                >
-                                    <House size={14} /> Visualizar todos os subgrupos
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={openSubgroupModal}
-                                    disabled={loading || !canEditAnyHouseContent}
-                                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#4e812f] px-3 py-2 text-[11px] font-medium text-white hover:bg-[#3e6b25] disabled:cursor-not-allowed disabled:opacity-50"
-                                >
-                                    <Plus size={14} /> Criar subgrupo
-                                </button>
-                                <button
-                                    type="button"
                                     onClick={openCreateModal}
                                     disabled={
                                         loading || (scope === "HOME" && !canEditAnyHouseContent)
@@ -1472,68 +1287,6 @@ export default function FinancePage() {
                         modal.mode === "edit" ? () => setExpenseToDelete(modal.expense) : undefined
                     }
                     onSubmit={handleSubmit}
-                />
-            )}
-
-            {subgroupModalOpen && (
-                <SubgroupModal
-                    editing={!!editingSubgroup}
-                    expenses={expenses.filter(
-                        (expense) => expense.subgroup?.id === editingSubgroup?.id
-                    )}
-                    draftExpenses={subgroupExpenseDrafts}
-                    proofUploadingIds={proofUploadingIds}
-                    homes={editableHomes}
-                    homeId={subgroupHomeId}
-                    name={subgroupName}
-                    members={homeMembers}
-                    selectedMemberIds={selectedMemberIds}
-                    loadingMembers={membersLoading}
-                    saving={subgroupSaving}
-                    error={subgroupError}
-                    onHomeChange={(homeId) => {
-                        setSubgroupHomeId(homeId);
-                        setSelectedMemberIds([]);
-                        setSubgroupError("");
-                        void loadHomeMembers(homeId);
-                    }}
-                    onNameChange={setSubgroupName}
-                    onDraftExpensesChange={setSubgroupExpenseDrafts}
-                    onEditExpense={(expense) => {
-                        setSubgroupModalOpen(false);
-                        setEditingSubgroup(null);
-                        openEditModal(expense);
-                    }}
-                    onProofUpload={(expense, file) => void handleProofUpload(expense, file)}
-                    onToggleMember={(memberId) =>
-                        setSelectedMemberIds((ids) =>
-                            ids.includes(memberId)
-                                ? ids.filter((id) => id !== memberId)
-                                : [...ids, memberId]
-                        )
-                    }
-                    onClose={() => {
-                        setSubgroupModalOpen(false);
-                        setEditingSubgroup(null);
-                    }}
-                    onSubmit={handleCreateSubgroup}
-                />
-            )}
-
-            {subgroupViewerOpen && (
-                <SubgroupListModal
-                    groups={allSubgroups}
-                    expenses={expenses}
-                    loading={allSubgroupsLoading}
-                    canEditGroup={(group) => scope === "HOME" && canEditHomeContent(group.homeId)}
-                    onEdit={openEditSubgroup}
-                    onEditExpense={(expense) => {
-                        setSubgroupViewerOpen(false);
-                        openEditModal(expense);
-                    }}
-                    onProofUpload={(expense, file) => void handleProofUpload(expense, file)}
-                    proofUploadingIds={proofUploadingIds}
-                    onClose={() => setSubgroupViewerOpen(false)}
                 />
             )}
 

@@ -85,6 +85,14 @@ export class ExpensesController {
         return this.expensesService.updateSubgroup(id, data, user.id);
     }
 
+    @Delete("subgroups/:id")
+    deleteSubgroup(
+        @Param("id", new ParseUUIDPipe({ version: "4" })) id: string,
+        @CurrentUser() user: { id: string }
+    ) {
+        return this.expensesService.deleteSubgroup(id, user.id);
+    }
+
     @Get()
     findAll(
         @CurrentUser() user: { id: string },

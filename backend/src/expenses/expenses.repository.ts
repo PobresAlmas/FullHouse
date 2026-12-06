@@ -154,6 +154,10 @@ export class ExpensesRepository {
         return this.house.updateSubgroup(id, userId, data);
     }
 
+    deleteSubgroup(id: string, userId: string) {
+        return this.house.deleteSubgroup(id, userId);
+    }
+
     findHomeForUser(homeId: string, userId: string) {
         return this.house.findHomeForUser(homeId, userId);
     }
