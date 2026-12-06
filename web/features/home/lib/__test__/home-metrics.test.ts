@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { dayInBusinessTime, getHomeTaskMetrics, weekStart } from "../home-metrics";
+import {
+    dayInBusinessTime,
+    getHomeTaskMetrics,
+    getHomeTaskPeriodBounds,
+    getHomeTasksForPeriod,
+    weekStart,
+} from "../home-metrics";
 
 describe("home metrics", () => {
     it("uses the configured Fortaleza timezone around the UTC day boundary", () => {
@@ -37,5 +43,30 @@ describe("home metrics", () => {
 
     it("returns zero progress when the week has no counted tasks", () => {
         expect(getHomeTaskMetrics([], "2026-01-05").progress).toBe(0);
+    });
+
+    it("calculates civil period bounds across month and year boundaries", () => {
+        expect(getHomeTaskPeriodBounds("WEEK", "2026-03-01")).toEqual({
+            start: "2026-02-23",
+            end: "2026-03-02",
+        });
+        expect(getHomeTaskPeriodBounds("MONTH", "2024-02-29")).toEqual({
+            start: "2024-02-01",
+            end: "2024-03-01",
+        });
+        expect(getHomeTaskPeriodBounds("MONTH", "2026-02-28").end).toBe("2026-03-01");
+        expect(getHomeTaskPeriodBounds("MONTH", "2026-04-30").end).toBe("2026-05-01");
+        expect(getHomeTaskPeriodBounds("MONTH", "2026-01-31").end).toBe("2026-02-01");
+        expect(getHomeTaskPeriodBounds("MONTH", "2026-12-31").end).toBe("2027-01-01");
+    });
+
+    it("filters only active tasks inside the selected period, excluding overdue tasks", () => {
+        const tasks = [
+            { dueAt: "2026-03-01T12:00:00Z", status: "PENDENTE" },
+            { dueAt: "2026-03-02T12:00:00Z", status: "EM_ANDAMENTO" },
+            { dueAt: "2026-03-03T12:00:00Z", status: "CONCLUIDA" },
+            { dueAt: "2026-02-28T12:00:00Z", status: "ATRASADA" },
+        ];
+        expect(getHomeTasksForPeriod(tasks, "WEEK", "2026-03-01")).toHaveLength(2);
     });
 });

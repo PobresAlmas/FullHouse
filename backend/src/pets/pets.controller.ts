@@ -10,7 +10,14 @@ import {
     Query,
     UseGuards,
     BadRequestException,
+    FileTypeValidator,
+    MaxFileSizeValidator,
+    ParseFilePipe,
+    UploadedFile,
+    UseInterceptors,
 } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
+import { memoryStorage } from "multer";
 import { CurrentUser } from "../auth/decorators/current-user.decorator.js";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth-guard.js";
 import { CreatePetCareLogDto } from "./dto/create-pet-care-log.dto.js";
@@ -69,6 +76,39 @@ export class PetsController {
         @CurrentUser() user: { id: string }
     ) {
         return this.petsService.update(residenceId, petId, data, user.id);
+    }
+
+    @Post("residences/:residenceId/pets/:petId/photo")
+    @UseInterceptors(
+        FileInterceptor("photo", {
+            storage: memoryStorage(),
+            limits: { fileSize: 5 * 1024 * 1024 },
+        })
+    )
+    uploadPhoto(
+        @Param("residenceId", new ParseUUIDPipe({ version: "4" })) residenceId: string,
+        @Param("petId", new ParseUUIDPipe({ version: "4" })) petId: string,
+        @UploadedFile(
+            new ParseFilePipe({
+                validators: [
+                    new MaxFileSizeValidator({ maxSize: 5 * 1024 * 1024 }),
+                    new FileTypeValidator({ fileType: /^image\/(jpeg|png|webp)$/ }),
+                ],
+            })
+        )
+        file: Express.Multer.File,
+        @CurrentUser() user: { id: string }
+    ) {
+        return this.petsService.uploadPhoto(residenceId, petId, file, user.id);
+    }
+
+    @Delete("residences/:residenceId/pets/:petId/photo")
+    removePhoto(
+        @Param("residenceId", new ParseUUIDPipe({ version: "4" })) residenceId: string,
+        @Param("petId", new ParseUUIDPipe({ version: "4" })) petId: string,
+        @CurrentUser() user: { id: string }
+    ) {
+        return this.petsService.removePhoto(residenceId, petId, user.id);
     }
 
     @Delete("residences/:residenceId/pets/:petId")

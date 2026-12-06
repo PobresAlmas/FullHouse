@@ -1,8 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-    createExpenseSubgroup,
     createExpense,
     deleteExpense,
     getExpenseSubgroups,
@@ -20,7 +19,6 @@ import { getResidences } from "@/features/residences/api/residences.api";
 import { selectSystemOption } from "@/test/utils/render";
 
 vi.mock("@/features/expenses/api/expenses.api", () => ({
-    createExpenseSubgroup: vi.fn(),
     createExpense: vi.fn(),
     deleteExpense: vi.fn(),
     getExpenseSubgroups: vi.fn(),
@@ -106,55 +104,16 @@ describe("FinancePage expense CRUD", () => {
         });
     });
 
-    it("creates a subgroup from active residents and updates the expense options immediately", async () => {
+    it("keeps subgroup selection for expenses while subgroup management is on its own page", async () => {
         const user = userEvent.setup();
-        vi.mocked(createExpenseSubgroup).mockResolvedValue({
-            id: "coffee-group",
-            name: "Café",
-            homeId: "home-id",
-            homeName: "Grifinória",
-            members: ["Ana"],
-        });
         render(<FinancePage />);
 
         await screen.findByText("Nenhuma despesa cadastrada");
-        await user.click(screen.getByRole("button", { name: /criar subgrupo/i }));
-        const dialog = screen.getByRole("dialog", { name: "Criar subgrupo" });
-        expect(await screen.findByRole("group", { name: "Participantes" })).toBeInTheDocument();
-        await user.type(screen.getByLabelText(/Nome do subgrupo/i), " Café ");
-        await user.click(screen.getByRole("checkbox", { name: "Ana" }));
-        await user.click(within(dialog).getByRole("button", { name: "Criar subgrupo" }));
-
-        await waitFor(() =>
-            expect(createExpenseSubgroup).toHaveBeenCalledWith({
-                homeId: "home-id",
-                name: "Café",
-                memberIds: ["member-1"],
-            })
-        );
-        expect(await screen.findByText("Subgrupo “Café” criado com sucesso.")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: /criar subgrupo/i })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: /visualizar todos os subgrupos/i })).not.toBeInTheDocument();
         await user.click(screen.getAllByRole("button", { name: /adicionar despesa/i })[0]);
         await user.click(screen.getByRole("combobox", { name: "Subgrupo / Categoria (opcional)" }));
-        expect(screen.getByRole("option", { name: "Café · Grifinória" })).toBeInTheDocument();
-    }, 15000);
-
-    it("shows subgroup validation errors and preserves the entered name after an API failure", async () => {
-        const user = userEvent.setup();
-        vi.mocked(createExpenseSubgroup).mockRejectedValueOnce({ message: "Falha ao salvar." });
-        render(<FinancePage />);
-        await screen.findByText("Nenhuma despesa cadastrada");
-        await user.click(screen.getByRole("button", { name: /criar subgrupo/i }));
-        await screen.findByRole("checkbox", { name: "Ana" });
-        const dialog = screen.getByRole("dialog", { name: "Criar subgrupo" });
-        await user.type(screen.getByLabelText(/Nome do subgrupo/i), "Café");
-        await user.click(within(dialog).getByRole("button", { name: "Criar subgrupo" }));
-        expect(await screen.findByRole("alert")).toHaveTextContent(
-            "Selecione pelo menos um morador."
-        );
-        await user.click(screen.getByRole("checkbox", { name: "Ana" }));
-        await user.click(within(dialog).getByRole("button", { name: "Criar subgrupo" }));
-        expect(await screen.findByRole("alert")).toHaveTextContent("Falha ao salvar.");
-        expect(screen.getByLabelText(/Nome do subgrupo/i)).toHaveValue("Café");
+        expect(screen.getByRole("option", { name: "Casa · Grifinória" })).toBeInTheDocument();
     }, 15000);
 
     it("creates an expense from the add modal and updates the list", async () => {

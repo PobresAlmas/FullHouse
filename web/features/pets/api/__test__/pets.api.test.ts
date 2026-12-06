@@ -10,8 +10,10 @@ import {
     getPetResidenceMembers,
     getPetResidences,
     getPets,
+    removePetPhoto,
     updatePet,
     updatePetCareLog,
+    uploadPetPhoto,
 } from "../pets.api";
 
 vi.mock("@/services/api", () => ({
@@ -58,6 +60,21 @@ describe("pets API client", () => {
         });
         await expect(deletePet("home-1", "pet-1")).resolves.toBeUndefined();
         expect(api.delete).toHaveBeenCalledWith("/residences/home-1/pets/pet-1");
+    });
+
+    it("uploads and removes pet photos through the residence-scoped endpoints", async () => {
+        const pet = { id: "pet-1", photoUrl: "https://cdn.example/pet.png" };
+        const file = new File(["photo"], "pet.png", { type: "image/png" });
+        vi.mocked(api.post).mockResolvedValue({ data: pet });
+        vi.mocked(api.delete).mockResolvedValue({ data: { ...pet, photoUrl: null } });
+
+        await expect(uploadPetPhoto("home-1", "pet-1", file)).resolves.toEqual(pet);
+        const [url, formData] = vi.mocked(api.post).mock.calls[0] as [string, FormData];
+        expect(url).toBe("/residences/home-1/pets/pet-1/photo");
+        expect(formData.get("photo")).toBe(file);
+
+        await expect(removePetPhoto("home-1", "pet-1")).resolves.toMatchObject({ photoUrl: null });
+        expect(api.delete).toHaveBeenCalledWith("/residences/home-1/pets/pet-1/photo");
     });
 
     it("creates, updates, and deletes pet care logs", async () => {

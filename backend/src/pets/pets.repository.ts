@@ -80,9 +80,9 @@ export class PetsRepository {
         createdById: string;
         name: string;
         species: string;
+        isCustomSpecies?: boolean;
         breed?: string | null;
         birthDate?: string | null;
-        photoUrl?: string | null;
     }) {
         return this.prisma.pet.create({
             data: {
@@ -90,9 +90,10 @@ export class PetsRepository {
                 criado_por_participacao_id: data.createdById,
                 nome: data.name,
                 especie: data.species,
+                especie_personalizada: data.isCustomSpecies ?? false,
                 raca: data.breed ?? null,
                 data_nascimento: data.birthDate ? dateFromString(data.birthDate) : null,
-                foto_url: data.photoUrl ?? null,
+                foto_url: null,
             },
         });
     }
@@ -102,6 +103,7 @@ export class PetsRepository {
         data: {
             name?: string;
             species?: string;
+            isCustomSpecies?: boolean;
             breed?: string | null;
             birthDate?: string | null;
             photoUrl?: string | null;
@@ -112,6 +114,9 @@ export class PetsRepository {
             data: {
                 ...(data.name !== undefined ? { nome: data.name } : {}),
                 ...(data.species !== undefined ? { especie: data.species } : {}),
+                ...(data.isCustomSpecies !== undefined
+                    ? { especie_personalizada: data.isCustomSpecies }
+                    : {}),
                 ...(data.breed !== undefined ? { raca: data.breed } : {}),
                 ...(data.birthDate !== undefined
                     ? { data_nascimento: data.birthDate ? dateFromString(data.birthDate) : null }

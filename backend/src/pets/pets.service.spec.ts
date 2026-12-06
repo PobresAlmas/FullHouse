@@ -16,6 +16,7 @@ describe("PetsService", () => {
         casa_id: "residence-1",
         nome: "Mel",
         especie: "Cachorro",
+        especie_personalizada: false,
         raca: null,
         data_nascimento: null,
         foto_url: null,
@@ -24,6 +25,11 @@ describe("PetsService", () => {
     };
     let repository: Record<string, ReturnType<typeof vi.fn>>;
     let residenceAccess: Record<string, ReturnType<typeof vi.fn>>;
+    let storage: {
+        upload: ReturnType<typeof vi.fn>;
+        deletePetPhoto: ReturnType<typeof vi.fn>;
+        getPublicPetPhotoUrl: ReturnType<typeof vi.fn>;
+    };
     let service: PetsService;
 
     beforeEach(() => {
@@ -79,7 +85,12 @@ describe("PetsService", () => {
             }),
             requireActiveMember: vi.fn().mockResolvedValue({ id: "participation-2" }),
         };
-        service = new PetsService(repository as never, residenceAccess as never);
+        storage = {
+            upload: vi.fn().mockResolvedValue("https://images.example.com/pet-photos/new.png"),
+            deletePetPhoto: vi.fn().mockResolvedValue(true),
+            getPublicPetPhotoUrl: vi.fn((url: string | null) => url),
+        };
+        service = new PetsService(repository as never, residenceAccess as never, storage as never);
     });
 
     it("creates a pet under the authenticated member's active residence", async () => {
@@ -92,6 +103,17 @@ describe("PetsService", () => {
                 createdById: membership.id,
             })
         );
+    });
+
+    it("returns and forwards custom species metadata", async () => {
+        const customPet = { ...pet, especie: "Hamster", especie_personalizada: true };
+        repository.createPet.mockResolvedValue(customPet);
+        await expect(service.create(
+            "residence-1", { name: "Nina", species: "Hamster", isCustomSpecies: true }, "user-1"
+        )).resolves.toMatchObject({ species: "Hamster", isCustomSpecies: true });
+        expect(repository.createPet).toHaveBeenCalledWith(expect.objectContaining({
+            species: "Hamster", isCustomSpecies: true,
+        }));
     });
 
     it("does not expose a residence outside the user's active memberships", async () => {
@@ -124,6 +146,61 @@ describe("PetsService", () => {
             service.update("residence-1", "pet-1", { name: "Luna" }, "user-1")
         ).resolves.toMatchObject({ id: "pet-1", residenceId: "residence-1" });
         expect(repository.updatePet).toHaveBeenCalledWith("pet-1", { name: "Luna" });
+    });
+
+    it("authorizes a pet photo upload and saves the new storage reference", async () => {
+        const uploaded = { ...pet, foto_url: "https://images.example.com/pet-photos/new.png" };
+        repository.findPet.mockResolvedValue({ ...pet, foto_url: null });
+        repository.updatePet.mockResolvedValue(uploaded);
+
+        await expect(
+            service.uploadPhoto("residence-1", "pet-1", { mimetype: "image/png" } as never, "user-1")
+        ).resolves.toMatchObject({ photoUrl: uploaded.foto_url });
+        expect(storage.upload).toHaveBeenCalledWith(expect.anything(), "pet-photos");
+        expect(repository.updatePet).toHaveBeenCalledWith("pet-1", { photoUrl: uploaded.foto_url });
+    });
+
+    it("does not upload a photo if permission or residence-scoped lookup fails", async () => {
+        residenceAccess.requireCreateEditPermission.mockRejectedValueOnce(
+            new ForbiddenException("Sem permissão.")
+        );
+        await expect(
+            service.uploadPhoto("residence-1", "pet-1", {} as never, "user-1")
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        repository.findPet.mockResolvedValueOnce(null);
+        await expect(
+            service.uploadPhoto("residence-2", "pet-foreign", {} as never, "user-1")
+        ).rejects.toBeInstanceOf(NotFoundException);
+        expect(storage.upload).not.toHaveBeenCalled();
+        expect(repository.updatePet).not.toHaveBeenCalled();
+    });
+
+    it("preserves the saved reference when an upload or its database update fails", async () => {
+        repository.findPet.mockResolvedValue({ ...pet, foto_url: "https://old.example/pet.png" });
+        storage.upload.mockRejectedValueOnce(new Error("storage unavailable"));
+        await expect(
+            service.uploadPhoto("residence-1", "pet-1", {} as never, "user-1")
+        ).rejects.toThrow("storage unavailable");
+        expect(repository.updatePet).not.toHaveBeenCalled();
+
+        repository.updatePet.mockRejectedValueOnce(new Error("database unavailable"));
+        await expect(
+            service.uploadPhoto("residence-1", "pet-1", {} as never, "user-1")
+        ).rejects.toThrow("database unavailable");
+        expect(storage.deletePetPhoto).toHaveBeenCalledWith(
+            "https://images.example.com/pet-photos/new.png"
+        );
+    });
+
+    it("removes an authorized pet photo reference and cleans its owned object", async () => {
+        const savedUrl = "https://images.example.com/pet-photos/old.png";
+        repository.findPet.mockResolvedValue({ ...pet, foto_url: savedUrl });
+        repository.updatePet.mockResolvedValue({ ...pet, foto_url: null });
+        await expect(service.removePhoto("residence-1", "pet-1", "user-1")).resolves.toMatchObject({
+            photoUrl: null,
+        });
+        expect(repository.updatePet).toHaveBeenCalledWith("pet-1", { photoUrl: null });
+        expect(storage.deletePetPhoto).toHaveBeenCalledWith(savedUrl);
     });
 
     it("allows pet deletion only to a leader or administrator", async () => {

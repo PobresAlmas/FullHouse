@@ -27,6 +27,7 @@ describe("ExpensesService subgroups", () => {
     let repository: {
         createSubgroup: ReturnType<typeof vi.fn>;
         updateSubgroup: ReturnType<typeof vi.fn>;
+        deleteSubgroup: ReturnType<typeof vi.fn>;
         findAvailableSubgroups: ReturnType<typeof vi.fn>;
         findAllSubgroupsForUser: ReturnType<typeof vi.fn>;
         findSubgroupForUser: ReturnType<typeof vi.fn>;
@@ -44,6 +45,7 @@ describe("ExpensesService subgroups", () => {
         repository = {
             createSubgroup: vi.fn().mockResolvedValue({ id: "subgroup-id", name: "Café" }),
             updateSubgroup: vi.fn().mockResolvedValue({ id: "subgroup-id", name: "Café novo" }),
+            deleteSubgroup: vi.fn().mockResolvedValue({ id: "subgroup-id", deleted: true }),
             findAvailableSubgroups: vi.fn().mockResolvedValue([makeGroup()]),
             findAllSubgroupsForUser: vi.fn().mockResolvedValue([makeGroup()]),
             findSubgroupForUser: vi.fn().mockResolvedValue({
@@ -148,6 +150,38 @@ describe("ExpensesService subgroups", () => {
             "creator-user",
             update
         );
+    });
+
+    it("soft-deletes an accessible subgroup after checking residence permissions", async () => {
+        await expect(service.deleteSubgroup("subgroup-id", "creator-user")).resolves.toEqual({
+            id: "subgroup-id",
+            deleted: true,
+        });
+        expect(repository.findSubgroupForUser).toHaveBeenCalledWith("subgroup-id", "creator-user");
+        expect(residenceAccess.requireCreateEditPermission).toHaveBeenCalledWith(
+            "home-id",
+            "creator-user"
+        );
+        expect(repository.deleteSubgroup).toHaveBeenCalledWith("subgroup-id", "creator-user");
+    });
+
+    it("does not delete a subgroup unavailable in the user's residence", async () => {
+        repository.findSubgroupForUser.mockResolvedValueOnce(null);
+
+        await expect(service.deleteSubgroup("subgroup-id", "other-user")).rejects.toThrow(
+            "O subgrupo não está disponível."
+        );
+        expect(residenceAccess.requireCreateEditPermission).not.toHaveBeenCalled();
+        expect(repository.deleteSubgroup).not.toHaveBeenCalled();
+    });
+
+    it("does not delete when residence create/edit permission is denied", async () => {
+        residenceAccess.requireCreateEditPermission.mockRejectedValueOnce(new Error("forbidden"));
+
+        await expect(service.deleteSubgroup("subgroup-id", "member-user")).rejects.toThrow(
+            "forbidden"
+        );
+        expect(repository.deleteSubgroup).not.toHaveBeenCalled();
     });
 
     it("allows multiple separate expenses to use the same subgroup", async () => {

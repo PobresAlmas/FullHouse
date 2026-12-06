@@ -4,6 +4,7 @@ import {
     createExpense,
     createExpenseSubgroup,
     deleteExpense,
+    deleteExpenseSubgroup,
     getExpenseHomeMembers,
     getExpenseInsights,
     getExpenses,
@@ -124,5 +125,15 @@ describe("expenses API client", () => {
 
         await expect(deleteExpense("expense-id")).resolves.toBeUndefined();
         expect(api.delete).toHaveBeenCalledWith("/expenses/expense-id");
+    });
+
+    it("deletes a subgroup through the subgroup endpoint", async () => {
+        vi.mocked(api.delete).mockResolvedValue({ data: { id: "group-id", deleted: true } });
+
+        await expect(deleteExpenseSubgroup("group-id")).resolves.toEqual({
+            id: "group-id",
+            deleted: true,
+        });
+        expect(api.delete).toHaveBeenCalledWith("/expenses/subgroups/group-id");
     });
 });

@@ -7,13 +7,19 @@ import { typeLabels } from "./RoomListingForm";
 export function RoomListingCard({
     listing,
     children,
+    flatPlaceholder = false,
 }: {
     listing: RoomListing;
     children: ReactNode;
+    flatPlaceholder?: boolean;
 }) {
     return (
         <article className="h-full min-w-0 overflow-hidden rounded-xl border border-[#d7d8de] bg-white shadow-sm">
-            <div className="relative h-48 bg-gradient-to-br from-[#e4e2dc] to-[#c7ccc6]">
+            <div
+                className={`relative h-48 ${
+                    flatPlaceholder ? "bg-[#e4e2dc]" : "bg-gradient-to-br from-[#e4e2dc] to-[#c7ccc6]"
+                }`}
+            >
                 {listing.fotos[0] ? (
                     <Image
                         src={listing.fotos[0]}

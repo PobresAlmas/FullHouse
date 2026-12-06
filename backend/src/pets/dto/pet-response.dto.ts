@@ -18,6 +18,7 @@ export class PetResponseDto {
     id!: string;
     name!: string;
     species!: string;
+    isCustomSpecies!: boolean;
     breed!: string | null;
     birthDate!: string | null;
     residenceId!: string;

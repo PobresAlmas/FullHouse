@@ -1,9 +1,9 @@
 import { Transform } from "class-transformer";
 import {
     IsDateString,
+    IsBoolean,
     IsOptional,
     IsString,
-    IsUrl,
     Matches,
     MaxLength,
     MinLength,
@@ -25,6 +25,10 @@ export class UpdatePetDto {
     species?: string;
 
     @IsOptional()
+    @IsBoolean()
+    isCustomSpecies?: boolean;
+
+    @IsOptional()
     @IsString()
     @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
     @MaxLength(100)
@@ -35,8 +39,4 @@ export class UpdatePetDto {
     @Matches(/^\d{4}-\d{2}-\d{2}$/)
     birthDate?: string | null;
 
-    @IsOptional()
-    @IsUrl()
-    @MaxLength(500)
-    photoUrl?: string | null;
 }

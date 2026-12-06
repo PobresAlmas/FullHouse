@@ -17,6 +17,9 @@ import type { PetResidence } from "@/features/pets/api/pets.api";
 import { createResidenceFixture } from "@/test/fixtures/residence";
 import { getResidencePreferences } from "@/features/settings/api/settings.api";
 import { selectSystemOption } from "@/test/utils/render";
+import { createPantryPdf } from "@/features/pantry/lib/pantry-export";
+
+vi.mock("@/features/pantry/lib/pantry-export", () => ({ createPantryPdf: vi.fn() }));
 
 vi.mock("@/features/pantry/api/pantry.api", () => ({
     createPantryCategory: vi.fn(),
@@ -210,5 +213,88 @@ describe("PantryPage", () => {
             await screen.findByText("Informe uma quantidade positiva em passos de 0,1.")
         ).toBeInTheDocument();
         expect(registerPantryMovement).not.toHaveBeenCalled();
+    });
+
+    it("exports the filtered visible results using the active residence", async () => {
+        const user = userEvent.setup();
+        render(<PantryPage />);
+        await screen.findByText("Arroz");
+        const search = screen.getByPlaceholderText("Buscar item...");
+        await user.type(search, "arroz");
+        await user.click(screen.getByRole("button", { name: "Exportar PDF" }));
+        await user.click(screen.getByRole("menuitem", { name: "Relatório completo da despensa" }));
+
+        await waitFor(() =>
+            expect(createPantryPdf).toHaveBeenCalledWith([item], "complete", residence.name)
+        );
+        expect(await screen.findByRole("button", { name: "Exportar PDF" })).toBeEnabled();
+    });
+
+    it("shows an accessible error and allows retry after PDF generation fails", async () => {
+        const user = userEvent.setup();
+        vi.mocked(createPantryPdf).mockImplementationOnce(() => {
+            throw new Error("PDF failure");
+        });
+        render(<PantryPage />);
+        await screen.findByText("Arroz");
+        await user.click(screen.getByRole("button", { name: "Exportar PDF" }));
+        await user.click(
+            screen.getByRole("menuitem", { name: "Relatório de itens para reposição" })
+        );
+
+        expect(
+            await screen.findByText("Não foi possível gerar o PDF. Tente novamente.")
+        ).toHaveAttribute("role", "alert");
+        const retry = screen.getByRole("button", { name: "Exportar PDF" });
+        expect(retry).toBeEnabled();
+        await user.click(retry);
+        expect(screen.getByRole("menu")).toBeInTheDocument();
+    });
+
+    it("disables the export trigger while PDF generation is pending", async () => {
+        const user = userEvent.setup();
+        render(<PantryPage />);
+        await screen.findByText("Arroz");
+        await user.click(screen.getByRole("button", { name: "Exportar PDF" }));
+        await user.click(screen.getByRole("menuitem", { name: "Relatório completo da despensa" }));
+
+        const busyButton = screen.getByRole("button", { name: "Gerando PDF…" });
+        expect(busyButton).toBeDisabled();
+        await user.click(busyButton);
+        await waitFor(() => expect(createPantryPdf).toHaveBeenCalledTimes(1));
+        expect(screen.getByRole("button", { name: "Exportar PDF" })).toBeEnabled();
+    });
+
+    it("exports only the resident's items from personal context", async () => {
+        const user = userEvent.setup();
+        const personalItem = {
+            ...item,
+            id: "mine",
+            name: "Meu café",
+            property: "PRIVADO" as const,
+            isMine: true,
+        };
+        const otherPrivateItem = {
+            ...item,
+            id: "other",
+            name: "Café de outra pessoa",
+            property: "PRIVADO" as const,
+            isMine: false,
+        };
+        vi.mocked(getPantryItems).mockResolvedValue([personalItem, otherPrivateItem]);
+        render(<PantryPage />);
+        await screen.findByText("Meu café");
+        await user.click(screen.getByRole("button", { name: "Pessoal" }));
+        await user.click(screen.getByRole("button", { name: "Exportar PDF" }));
+        await user.click(screen.getByRole("menuitem", { name: "Relatório completo da despensa" }));
+
+        await waitFor(() =>
+            expect(createPantryPdf).toHaveBeenCalledWith([personalItem], "complete", undefined)
+        );
+        expect(createPantryPdf).not.toHaveBeenCalledWith(
+            expect.arrayContaining([otherPrivateItem]),
+            expect.anything(),
+            expect.anything()
+        );
     });
 });

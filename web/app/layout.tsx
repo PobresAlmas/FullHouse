@@ -4,6 +4,8 @@ import "./globals.css";
 import React from "react";
 import { AuthProvider } from "@/providers/AuthProvider";
 import { ThemeProvider } from "@/providers/ThemeProvider";
+import { TextSizeProvider } from "@/providers/TextSizeProvider";
+import { VlibrasWidgetScript } from "@/components/accessibility/VlibrasWidgetScript";
 
 const nunito = Nunito_Sans({
     variable: "--font-nunito",
@@ -24,8 +26,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <html lang="pt-BR" className={`${nunito.variable} ${roboto.variable}`}>
             <body>
                 <ThemeProvider>
-                    <AuthProvider>{children}</AuthProvider>
+                    <AuthProvider>
+                        <TextSizeProvider>{children}</TextSizeProvider>
+                    </AuthProvider>
                 </ThemeProvider>
+                <VlibrasWidgetScript />
             </body>
         </html>
     );

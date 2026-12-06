@@ -1,6 +1,7 @@
 import { ConfigService } from "@nestjs/config";
 import {
     GetBucketPolicyCommand,
+    DeleteObjectCommand,
     PutBucketPolicyCommand,
     PutObjectCommand,
 } from "@aws-sdk/client-s3";
@@ -24,6 +25,7 @@ describe("StorageService", () => {
         get: vi.fn(
             (key: string) =>
                 ({
+                    MINIO_ENDPOINT: "http://minio:9000",
                     MINIO_PUBLIC_ENDPOINT: "http://localhost:9000",
                     MINIO_MANAGE_PUBLIC_POLICY: true,
                 })[key] as string | boolean | undefined
@@ -36,6 +38,7 @@ describe("StorageService", () => {
         vi.mocked(config.get).mockImplementation(
             (key: string) =>
                 ({
+                    MINIO_ENDPOINT: "http://minio:9000",
                     MINIO_PUBLIC_ENDPOINT: "http://localhost:9000",
                     MINIO_MANAGE_PUBLIC_POLICY: true,
                 })[key]
@@ -145,5 +148,60 @@ describe("StorageService", () => {
         await service.upload(file, "expense-proofs");
         expect(send).toHaveBeenCalledTimes(1);
         expect(send.mock.calls[0][0]).toBeInstanceOf(PutObjectCommand);
+    });
+
+    it("grants public reads for pet photos without changing the avatar policy", async () => {
+        send.mockImplementation(async (command: unknown) =>
+            command instanceof GetBucketPolicyCommand
+                ? { Policy: JSON.stringify({ Version: "2012-10-17", Statement: [] }) }
+                : {}
+        );
+        const url = await service.upload(
+            { originalname: "pet.webp", buffer: Buffer.from("img"), mimetype: "image/webp" },
+            "pet-photos"
+        );
+        expect(url).toMatch(/\/pet-photos\/[0-9a-f-]{36}-pet\.webp$/i);
+        const policyCall = send.mock.calls.find(
+            ([command]) => command instanceof PutBucketPolicyCommand
+        )?.[0] as PutBucketPolicyCommand;
+        expect(JSON.parse(policyCall.input.Policy as string).Statement).toContainEqual(
+            expect.objectContaining({
+                Sid: "FullHousePublicPetPhotoRead",
+                Resource: ["arn:aws:s3:::fullhouse/pet-photos/*"],
+            })
+        );
+    });
+
+    it("deletes only photo objects under its own public pet-photo prefix", async () => {
+        const url = await service.upload(
+            { originalname: "pet.png", buffer: Buffer.from("img"), mimetype: "image/png" },
+            "pet-photos"
+        );
+        send.mockClear();
+
+        await expect(service.deletePetPhoto(url)).resolves.toBe(true);
+        expect(send.mock.calls[0][0]).toBeInstanceOf(DeleteObjectCommand);
+        expect((send.mock.calls[0][0] as DeleteObjectCommand).input).toMatchObject({
+            Bucket: "fullhouse",
+            Key: expect.stringMatching(/^pet-photos\/[0-9a-f-]{36}-pet\.png$/i),
+        });
+        send.mockClear();
+        await expect(service.deletePetPhoto("https://external.example/pet.png")).resolves.toBe(
+            false
+        );
+        expect(send).not.toHaveBeenCalled();
+        await expect(
+            service.deletePetPhoto("http://localhost:9000/fullhouse/pet-photos/../../avatars/a.png")
+        ).resolves.toBe(false);
+        expect(send).not.toHaveBeenCalled();
+    });
+
+    it("does not expose an internal MinIO endpoint in pet photo responses", () => {
+        expect(service.getPublicPetPhotoUrl("http://minio:9000/fullhouse/pet-photos/old.png"))
+            .toBeNull();
+        expect(service.getPublicPetPhotoUrl("https://images.example.com/pet.png")).toBe(
+            "https://images.example.com/pet.png"
+        );
+        expect(service.getPublicPetPhotoUrl(null)).toBeNull();
     });
 });

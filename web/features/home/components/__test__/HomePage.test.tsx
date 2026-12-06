@@ -3,7 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HomePage } from "../HomePage";
 import { createResidence, getResidences } from "@/features/residences/api/residences.api";
-import { getTasks, getTaskMembers } from "@/features/tasks/api/tasks.api";
+import {
+    completePersonalTask,
+    completeTask,
+    getTasks,
+    getTaskMembers,
+} from "@/features/tasks/api/tasks.api";
 import { getExpenses } from "@/features/expenses/api/expenses.api";
 import { getHouseNotices, getPersonalHome } from "../../api/home.api";
 import { dayInBusinessTime } from "../../lib/home-metrics";
@@ -11,6 +16,7 @@ import { createResidenceFixture } from "@/test/fixtures/residence";
 import { selectSystemOption } from "@/test/utils/render";
 
 const { logout } = vi.hoisted(() => ({ logout: vi.fn() }));
+const periodMocks = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn() }));
 
 vi.mock("@/features/auth/hooks/useAuth", () => ({
     useAuth: () => ({
@@ -28,6 +34,8 @@ vi.mock("@/features/residences/api/residences.api", () => ({
     RESIDENCE_MEMBERSHIP_CHANGED_EVENT: "fullhouse:residence-membership-changed",
 }));
 vi.mock("@/features/tasks/api/tasks.api", () => ({
+    completePersonalTask: vi.fn(),
+    completeTask: vi.fn(),
     getTasks: vi.fn(),
     getTaskMembers: vi.fn(),
 }));
@@ -38,6 +46,11 @@ vi.mock("../../api/home.api", () => ({
     getHouseNotices: vi.fn(),
     getPersonalHome: vi.fn(),
     updateHouseNotice: vi.fn(),
+}));
+vi.mock("@/features/profile/api/home-task-period.api", () => ({
+    getHomeTaskPeriod: periodMocks.get,
+    updateHomeTaskPeriod: periodMocks.update,
+    HOME_TASK_PERIOD_CHANGED_EVENT: "fullhouse:home-task-period-changed",
 }));
 
 const residence = createResidenceFixture({
@@ -55,10 +68,14 @@ describe("HomePage", () => {
         window.localStorage.clear();
         vi.mocked(getResidences).mockResolvedValue([]);
         vi.mocked(getTasks).mockResolvedValue([]);
+        vi.mocked(completeTask).mockReset();
+        vi.mocked(completePersonalTask).mockReset();
         vi.mocked(getTaskMembers).mockResolvedValue([]);
         vi.mocked(getExpenses).mockResolvedValue([]);
         vi.mocked(getHouseNotices).mockResolvedValue([]);
         vi.mocked(getPersonalHome).mockResolvedValue({ tasks: [], expenses: [] });
+        periodMocks.get.mockResolvedValue("DAY");
+        periodMocks.update.mockImplementation(async (period) => period);
     });
 
     it("shows creation only after confirming the user has no residence", async () => {
@@ -289,6 +306,163 @@ describe("HomePage", () => {
         ).toBeInTheDocument();
         expect(await screen.findByText("Tarefa de hoje")).toBeInTheDocument();
         expect(await screen.findByText("Água")).toBeInTheDocument();
+    });
+
+    it("changes the task card period and persists the selection", async () => {
+        const user = userEvent.setup();
+        const today = dayInBusinessTime();
+        vi.mocked(getResidences).mockResolvedValue([residence]);
+        vi.mocked(getTasks).mockResolvedValue([
+            {
+                id: "today-1",
+                definitionId: "d2",
+                title: "Tarefa de hoje",
+                description: null,
+                tags: [],
+                color: null,
+                assignmentType: "FIXA",
+                rotationMemberIds: [],
+                residenceId: residence.id,
+                assignee: null,
+                dueAt: `${today}T12:00:00.000Z`,
+                periodicity: "PERSONALIZADA",
+                repeats: false,
+                recurrenceEndAt: null,
+                reminderAt: null,
+                status: "PENDENTE",
+                completedAt: null,
+            },
+        ]);
+        render(<HomePage />);
+        expect(await screen.findByRole("heading", { name: /Tarefas de hoje/ })).toBeInTheDocument();
+        await user.click(screen.getByRole("radio", { name: "Esta semana" }));
+        expect(
+            await screen.findByRole("heading", { name: /Tarefas desta semana/ })
+        ).toBeInTheDocument();
+        await waitFor(() => expect(periodMocks.update).toHaveBeenCalledWith("WEEK"));
+        await user.click(screen.getByRole("radio", { name: "Este mês" }));
+        expect(
+            await screen.findByRole("heading", { name: /Tarefas deste mês/ })
+        ).toBeInTheDocument();
+        await waitFor(() => expect(periodMocks.update).toHaveBeenCalledWith("MONTH"));
+    });
+
+    it("loads the saved period and responds to preference changes from settings", async () => {
+        periodMocks.get.mockResolvedValue("MONTH");
+        vi.mocked(getResidences).mockResolvedValue([residence]);
+        render(<HomePage />);
+        expect(
+            await screen.findByRole("heading", { name: /Tarefas deste mês/ })
+        ).toBeInTheDocument();
+
+        window.dispatchEvent(
+            new CustomEvent("fullhouse:home-task-period-changed", { detail: "WEEK" })
+        );
+        expect(
+            await screen.findByRole("heading", { name: /Tarefas desta semana/ })
+        ).toBeInTheDocument();
+        expect(screen.getByRole("radio", { name: "Esta semana" })).toHaveAttribute(
+            "aria-checked",
+            "true"
+        );
+    });
+
+    it("completes an assigned task once and updates its checkbox", async () => {
+        const user = userEvent.setup();
+        const today = dayInBusinessTime();
+        const task = {
+            id: "assigned-task",
+            definitionId: "definition-1",
+            title: "Limpar a sala",
+            description: null,
+            tags: [],
+            color: null,
+            assignmentType: "FIXA" as const,
+            rotationMemberIds: [],
+            residenceId: residence.id,
+            assignee: { id: residence.membership!.id, name: "Pessoa" },
+            dueAt: `${today}T12:00:00.000Z`,
+            periodicity: "SEMANAL" as const,
+            repeats: false,
+            recurrenceEndAt: null,
+            reminderAt: null,
+            status: "PENDENTE" as const,
+            completedAt: null,
+        };
+        vi.mocked(getResidences).mockResolvedValue([residence]);
+        vi.mocked(getTasks).mockResolvedValue([task]);
+        vi.mocked(completeTask).mockResolvedValue({
+            ...task,
+            status: "CONCLUIDA",
+            completedAt: today,
+        });
+        render(<HomePage />);
+
+        const checkbox = await screen.findByRole("checkbox", { name: "Concluir Limpar a sala" });
+        await user.click(checkbox);
+        await waitFor(() => expect(completeTask).toHaveBeenCalledWith(residence.id, task.id));
+        expect(
+            await screen.findByRole("checkbox", { name: "Limpar a sala concluída" })
+        ).toBeChecked();
+    });
+
+    it("hides completion for an unassigned task and restores the checkbox with feedback on failure", async () => {
+        const user = userEvent.setup();
+        const today = dayInBusinessTime();
+        const task = {
+            id: "unassigned-task",
+            definitionId: "definition-2",
+            title: "Regar as plantas",
+            description: null,
+            tags: [],
+            color: null,
+            assignmentType: "FIXA" as const,
+            rotationMemberIds: [],
+            residenceId: residence.id,
+            assignee: null,
+            dueAt: `${today}T12:00:00.000Z`,
+            periodicity: "SEMANAL" as const,
+            repeats: false,
+            recurrenceEndAt: null,
+            reminderAt: null,
+            status: "PENDENTE" as const,
+            completedAt: null,
+        };
+        vi.mocked(getResidences).mockResolvedValue([
+            { ...residence, membership: { id: "m-1", role: "MORADOR" } },
+        ]);
+        vi.mocked(getTasks).mockResolvedValue([task]);
+        render(<HomePage />);
+        expect(await screen.findByText("Regar as plantas")).toBeInTheDocument();
+        expect(
+            screen.queryByRole("checkbox", { name: "Concluir Regar as plantas" })
+        ).not.toBeInTheDocument();
+
+        vi.mocked(getResidences).mockResolvedValue([residence]);
+        window.dispatchEvent(new Event("fullhouse:residence-membership-changed"));
+        await waitFor(() =>
+            expect(
+                screen.getByRole("checkbox", { name: "Concluir Regar as plantas" })
+            ).toBeInTheDocument()
+        );
+        vi.mocked(completeTask).mockRejectedValueOnce(new Error("Falha ao concluir"));
+        await user.click(screen.getByRole("checkbox", { name: "Concluir Regar as plantas" }));
+        expect(await screen.findByRole("alert")).toHaveTextContent("Falha ao concluir");
+        expect(
+            screen.getByRole("checkbox", { name: "Concluir Regar as plantas" })
+        ).not.toBeChecked();
+    });
+
+    it("restores the saved period and shows feedback when persistence fails", async () => {
+        const user = userEvent.setup();
+        vi.mocked(getResidences).mockResolvedValue([residence]);
+        periodMocks.update.mockRejectedValueOnce(new Error("Sem conexão"));
+        render(<HomePage />);
+        expect(await screen.findByRole("heading", { name: /Tarefas de hoje/ })).toBeInTheDocument();
+        await user.click(screen.getByRole("radio", { name: "Esta semana" }));
+        expect(await screen.findByRole("alert")).toHaveTextContent("Sem conexão");
+        expect(screen.getByRole("heading", { name: /Tarefas de hoje/ })).toBeInTheDocument();
+        expect(screen.getByRole("radio", { name: "Hoje" })).toHaveAttribute("aria-checked", "true");
     });
 
     it("switches to another authorized residence and updates its dynamic name", async () => {

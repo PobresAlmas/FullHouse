@@ -57,10 +57,17 @@ import type {
     ResidencePreferencesUpdate,
 } from "@/features/settings/api/settings.api";
 import { PreferencesPanel } from "@/features/settings/components/PreferencesPanel";
+import { TextSizeRadioGroup } from "@/features/accessibility/components/TextSizeRadioGroup";
+import { useTextSize } from "@/providers/TextSizeProvider";
 import { ProfileSettingsContent } from "@/features/profile/components/ProfilePage";
+import { HomeTaskPeriodCard } from "@/features/profile/components/HomeTaskPeriodCard";
+import {
+    getHomeTaskPeriod,
+    HOME_TASK_PERIOD_CHANGED_EVENT,
+    updateHomeTaskPeriod,
+    type HomeTaskPeriod,
+} from "@/features/profile/api/home-task-period.api";
 import { SettingsMembersTable } from "@/features/settings/components/SettingsMembersTable";
-import { RoomListingDialog } from "@/features/rooms/components/RoomListingDialog";
-import { HouseRoomListings } from "@/features/rooms/components/HouseRoomListings";
 import { NotificationCardContent } from "@/features/notifications/components/NotificationCardContent";
 import { notificationHref } from "@/features/notifications/room-interest-link";
 import { PantryCategoryModal } from "@/features/pantry/components/PantryCategoryModal";
@@ -153,13 +160,12 @@ function residenceError(error: unknown) {
 export function SettingsPage({
     section,
     tab,
-    requestedListingId,
 }: {
     section: Section;
     tab: PreferenceTab;
-    requestedListingId?: string;
 }) {
     const { user, loading: authLoading } = useAuth();
+    const textSize = useTextSize();
     const userId = user?.id;
     const [residenceState, setResidenceState] = useState<{
         userId: string;
@@ -173,13 +179,6 @@ export function SettingsPage({
     const [categoriesLoading, setCategoriesLoading] = useState(false);
     const [sectionError, setSectionError] = useState("");
     const [notice, setNotice] = useState("");
-    const [listingDraft, setListingDraft] = useState<{
-        userId: string;
-        residence: Residence;
-    } | null>(null);
-    const [listingAccessError, setListingAccessError] = useState("");
-    const [listingsVersion, setListingsVersion] = useState(0);
-    const listingButtonRef = useRef<HTMLButtonElement>(null);
     const settingsHeadingRef = useRef<HTMLHeadingElement>(null);
     const [saving, setSaving] = useState(false);
     const [memberToRemove, setMemberToRemove] = useState<ResidenceMember | null>(null);
@@ -198,28 +197,22 @@ export function SettingsPage({
     const [notificationError, setNotificationError] = useState("");
     const [preferences, setPreferences] = useState<ResidencePreferences>(defaultPreferences);
     const [preferencesLoading, setPreferencesLoading] = useState(false);
+    const [homeTaskPeriod, setHomeTaskPeriod] = useState<HomeTaskPeriod | null>(null);
+    const [homeTaskPeriodLoading, setHomeTaskPeriodLoading] = useState(false);
+    const [homeTaskPeriodSaving, setHomeTaskPeriodSaving] = useState(false);
+    const [homeTaskPeriodError, setHomeTaskPeriodError] = useState("");
 
     const residence =
         residenceState && residenceState.userId === userId ? residenceState.residence : null;
     const visibleSubnav =
         residence || loadingResidence || authLoading || residenceErrorText
             ? subnav
-            : subnav.filter(({ id }) => id === "account" || id === "house");
+            : subnav.filter(({ id }) => id === "account" || id === "house" || id === "preferences");
+    const visiblePreferenceTabs = residence
+        ? preferenceTabs
+        : preferenceTabs.filter(({ id }) => id === "general");
     const manager =
         residence?.membership?.role === "LIDER" || residence?.membership?.role === "ADMINISTRADOR";
-    const canListRoom =
-        section === "members" &&
-        !authLoading &&
-        !loadingResidence &&
-        !residenceErrorText &&
-        residence?.status === "ATIVA" &&
-        manager;
-    const listingDraftIsCurrent =
-        listingDraft &&
-        canListRoom &&
-        listingDraft.userId === userId &&
-        listingDraft.residence.id === residence?.id &&
-        listingDraft.residence.membership?.id === residence?.membership?.id;
     const canEditCategories = canCreateOrEditResidenceContent(
         residence?.membership?.role,
         residence?.creationEditPolicy,
@@ -263,22 +256,27 @@ export function SettingsPage({
     }, [authLoading, userId]);
 
     useEffect(() => {
-        if (!listingDraft || listingDraftIsCurrent) return;
+        if (authLoading || !userId || section !== "preferences" || tab !== "general") return;
         let active = true;
         queueMicrotask(() => {
             if (!active) return;
-            setListingDraft(null);
-            if (section === "members") {
-                setListingAccessError(
-                    "A casa ou sua permissão mudou. Abra o anúncio novamente quando tiver acesso."
-                );
-                settingsHeadingRef.current?.focus();
-            }
+            setHomeTaskPeriodLoading(true);
+            setHomeTaskPeriodError("");
         });
+        getHomeTaskPeriod()
+            .then((period) => active && setHomeTaskPeriod(period))
+            .catch((error: unknown) => active && setHomeTaskPeriodError(errorText(error)))
+            .finally(() => active && setHomeTaskPeriodLoading(false));
+        const syncPeriod = (event: Event) => {
+            const period = (event as CustomEvent<HomeTaskPeriod>).detail;
+            if (period) setHomeTaskPeriod(period);
+        };
+        window.addEventListener(HOME_TASK_PERIOD_CHANGED_EVENT, syncPeriod);
         return () => {
             active = false;
+            window.removeEventListener(HOME_TASK_PERIOD_CHANGED_EVENT, syncPeriod);
         };
-    }, [listingDraft, listingDraftIsCurrent, section]);
+    }, [authLoading, section, tab, userId]);
 
     useEffect(() => {
         if (!residence) return;
@@ -312,6 +310,22 @@ export function SettingsPage({
             active = false;
         };
     }, [residence, section, tab]);
+
+    async function saveHomeTaskPeriod(period: HomeTaskPeriod) {
+        if (!homeTaskPeriod || period === homeTaskPeriod || homeTaskPeriodSaving) return;
+        const previous = homeTaskPeriod;
+        setHomeTaskPeriod(period);
+        setHomeTaskPeriodSaving(true);
+        setHomeTaskPeriodError("");
+        try {
+            setHomeTaskPeriod(await updateHomeTaskPeriod(period));
+        } catch (error: unknown) {
+            setHomeTaskPeriod(previous);
+            setHomeTaskPeriodError(errorText(error));
+        } finally {
+            setHomeTaskPeriodSaving(false);
+        }
+    }
 
     const refreshNotifications = useCallback(
         async (quiet = false) => {
@@ -608,15 +622,6 @@ export function SettingsPage({
                                 </div>
                             </div>
 
-                            {section === "members" && listingAccessError && (
-                                <p
-                                    role="alert"
-                                    className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"
-                                >
-                                    {listingAccessError}
-                                </p>
-                            )}
-
                             {section === "account" ? (
                                 <ProfileSettingsContent />
                             ) : authLoading || loadingResidence ? (
@@ -635,6 +640,51 @@ export function SettingsPage({
                                         Tentar novamente
                                     </button>
                                 </div>
+                            ) : !residence && section === "preferences" && tab === "general" ? (
+                                <>
+                                    <nav
+                                        aria-label="Abas de preferências"
+                                        className="mb-5 flex gap-1 overflow-x-auto"
+                                    >
+                                        <span
+                                            aria-current="page"
+                                            className="shrink-0 rounded-md border-b-2 border-[#4e812f] bg-white px-4 py-2 text-sm font-bold text-[#4e812f]"
+                                        >
+                                            Geral
+                                        </span>
+                                    </nav>
+                                    <HomeTaskPeriodCard
+                                        value={homeTaskPeriod}
+                                        loading={homeTaskPeriodLoading}
+                                        saving={homeTaskPeriodSaving}
+                                        error={homeTaskPeriodError}
+                                        onChange={(period) => void saveHomeTaskPeriod(period)}
+                                    />
+                                    <section
+                                        aria-labelledby="appearance-heading"
+                                        className={`${cardClass} mt-4`}
+                                    >
+                                        <h2 id="appearance-heading" className="font-semibold">
+                                            Aparência
+                                        </h2>
+                                        <p className="mt-1 text-sm text-[#6f6873]">
+                                            Ajuste o tamanho dos textos em todo o FullHouse.
+                                        </p>
+                                        <div className="mt-4">
+                                            <TextSizeRadioGroup
+                                                value={textSize.textSize}
+                                                onChange={(next) => void textSize.setTextSize(next)}
+                                                disabled={textSize.loading || textSize.saving}
+                                                name="settings-text-size"
+                                            />
+                                        </div>
+                                        {textSize.error && (
+                                            <p role="alert" className="mt-2 text-sm text-red-700">
+                                                {textSize.error}
+                                            </p>
+                                        )}
+                                    </section>
+                                </>
                             ) : !residence ? (
                                 <div className={cardClass}>
                                     <h2 className="font-semibold">
@@ -741,26 +791,6 @@ export function SettingsPage({
                                     {section === "members" && (
                                         <SettingsMembersTable
                                             mode="members"
-                                            headerAction={
-                                                canListRoom &&
-                                                userId && (
-                                                    <Button
-                                                        ref={listingButtonRef}
-                                                        type="button"
-                                                        size="lg"
-                                                        aria-haspopup="dialog"
-                                                        className="bg-[#315f35] text-white hover:bg-[#244d29]"
-                                                        onClick={() => {
-                                                            setListingAccessError("");
-                                                            setNotice("");
-                                                            setListingDraft({ userId, residence });
-                                                        }}
-                                                    >
-                                                        <Plus aria-hidden="true" />
-                                                        Anunciar quarto
-                                                    </Button>
-                                                )
-                                            }
                                             members={members}
                                             loading={membersLoading}
                                             manager={Boolean(manager)}
@@ -772,34 +802,6 @@ export function SettingsPage({
                                             onRemove={setMemberToRemove}
                                         />
                                     )}
-
-                                    {listingDraft && listingDraftIsCurrent && (
-                                        <RoomListingDialog
-                                            residence={listingDraft.residence}
-                                            onCancel={() => setListingDraft(null)}
-                                            onPublished={() => {
-                                                setListingDraft(null);
-                                                setNotice("Anúncio publicado.");
-                                                setListingsVersion((version) => version + 1);
-                                            }}
-                                            returnFocus={() =>
-                                                listingButtonRef.current ??
-                                                settingsHeadingRef.current
-                                            }
-                                        />
-                                    )}
-
-                                    {section === "members" &&
-                                        residence.status === "ATIVA" &&
-                                        residence.membership && (
-                                            <HouseRoomListings
-                                                key={`${userId}:${residence.id}:${residence.membership.id}`}
-                                                residence={residence}
-                                                refreshKey={listingsVersion}
-                                                requestedListingId={requestedListingId}
-                                                canUpload={manager}
-                                            />
-                                        )}
 
                                     {section === "permissions" && (
                                         <SettingsMembersTable
@@ -970,7 +972,7 @@ export function SettingsPage({
                                                 aria-label="Abas de preferências"
                                                 className="mb-5 flex gap-1 overflow-x-auto"
                                             >
-                                                {preferenceTabs.map((preference) =>
+                                                {visiblePreferenceTabs.map((preference) =>
                                                     preference.enabled ? (
                                                         <Link
                                                             key={preference.id}
@@ -1156,6 +1158,13 @@ export function SettingsPage({
                                                     saving={saving}
                                                     onSave={(update) =>
                                                         void savePreferences(update)
+                                                    }
+                                                    homeTaskPeriod={homeTaskPeriod}
+                                                    homeTaskPeriodLoading={homeTaskPeriodLoading}
+                                                    homeTaskPeriodSaving={homeTaskPeriodSaving}
+                                                    homeTaskPeriodError={homeTaskPeriodError}
+                                                    onHomeTaskPeriodChange={(period) =>
+                                                        void saveHomeTaskPeriod(period)
                                                     }
                                                 />
                                             )}

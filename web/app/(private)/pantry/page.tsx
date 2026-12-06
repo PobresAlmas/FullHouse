@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
-import { House, Plus, Search, Tags, Trash2, X } from "lucide-react";
+import { Download, House, Plus, Search, Tags, Trash2, X } from "lucide-react";
 import { getPetResidences } from "@/features/pets/api/pets.api";
 import type { PetResidence } from "@/features/pets/api/pets.api";
 import { useAuth } from "@/features/auth/hooks/useAuth";
@@ -47,6 +47,7 @@ import {
     type MovementModalState,
     type TabKey,
 } from "@/features/pantry/lib/pantry.utils";
+import { createPantryPdf, type PantryReportType } from "@/features/pantry/lib/pantry-export";
 
 export default function PantryPage() {
     const { user } = useAuth();
@@ -77,6 +78,9 @@ export default function PantryPage() {
     const [categoryDraft, setCategoryDraft] = useState("");
     const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
     const [categoryError, setCategoryError] = useState("");
+    const [exportMenuOpen, setExportMenuOpen] = useState(false);
+    const [exportBusy, setExportBusy] = useState(false);
+    const [exportError, setExportError] = useState("");
 
     const residence = useMemo(
         () => residences.find((item) => item.id === residenceId) ?? null,
@@ -196,6 +200,21 @@ export default function PantryPage() {
         }),
         [items]
     );
+
+    async function exportPantry(reportType: PantryReportType) {
+        if (exportBusy) return;
+        setExportBusy(true);
+        setExportError("");
+        setExportMenuOpen(false);
+        try {
+            await new Promise((resolve) => window.setTimeout(resolve, 100));
+            createPantryPdf(filteredItems, reportType, personalMode ? undefined : residence?.name);
+        } catch {
+            setExportError("Não foi possível gerar o PDF. Tente novamente.");
+        } finally {
+            setExportBusy(false);
+        }
+    }
 
     async function changeResidence(id: string) {
         setPersonalMode(false);
@@ -518,6 +537,14 @@ export default function PantryPage() {
                             {notice}
                         </div>
                     )}
+                    {exportError && (
+                        <div
+                            role="alert"
+                            className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+                        >
+                            {exportError}
+                        </div>
+                    )}
 
                     {!loading && residences.length === 0 ? (
                         <section className="rounded-xl border border-[#d6cdd9] bg-[#fffaff] p-8 text-center">
@@ -567,6 +594,47 @@ export default function PantryPage() {
                                     />
                                 </div>
                                 <div className="flex flex-wrap gap-2">
+                                    <div className="relative">
+                                        <button
+                                            type="button"
+                                            aria-haspopup="menu"
+                                            aria-expanded={exportMenuOpen}
+                                            disabled={!residenceId || loading || exportBusy}
+                                            onClick={() => setExportMenuOpen((open) => !open)}
+                                            className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#d9d1de] bg-white px-4 text-sm font-medium text-[#514c56] hover:bg-[#f6f2f7] disabled:opacity-50"
+                                        >
+                                            <Download size={16} />
+                                            {exportBusy ? "Gerando PDF…" : "Exportar PDF"}
+                                        </button>
+                                        {exportMenuOpen && (
+                                            <div
+                                                role="menu"
+                                                aria-label="Tipo de relatório PDF"
+                                                className="absolute right-0 z-20 mt-2 grid min-w-56 gap-1 rounded-lg border border-[#d9d1de] bg-white p-2 shadow-lg"
+                                            >
+                                                <button
+                                                    type="button"
+                                                    role="menuitem"
+                                                    disabled={exportBusy}
+                                                    onClick={() => void exportPantry("complete")}
+                                                    className="rounded-md px-3 py-2 text-left text-sm hover:bg-[#f6f2f7] disabled:opacity-50"
+                                                >
+                                                    Relatório completo da despensa
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    role="menuitem"
+                                                    disabled={exportBusy}
+                                                    onClick={() =>
+                                                        void exportPantry("replenishment")
+                                                    }
+                                                    className="rounded-md px-3 py-2 text-left text-sm hover:bg-[#f6f2f7] disabled:opacity-50"
+                                                >
+                                                    Relatório de itens para reposição
+                                                </button>
+                                            </div>
+                                        )}
+                                    </div>
                                     <button
                                         type="button"
                                         onClick={openCategoryModal}

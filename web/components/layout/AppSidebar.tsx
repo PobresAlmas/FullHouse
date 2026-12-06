@@ -11,6 +11,7 @@ import {
     Package,
     PawPrint,
     ShoppingBasket,
+    UsersRound,
     BedDouble,
     Settings,
     MessageCircle,
@@ -29,6 +30,7 @@ export type AppSection =
     | "home"
     | "tasks"
     | "finance"
+    | "subgroups"
     | "insights"
     | "pantry"
     | "shopping-list"
@@ -38,12 +40,14 @@ export type AppSection =
     | "chat"
     | "rules"
     | "rooms"
+    | "listings"
     | "meetings";
 
 const sections: { id: AppSection; label: string; href: string; icon: typeof House }[] = [
     { id: "home", label: "Home", href: "/", icon: House },
     { id: "tasks", label: "Tarefas", href: "/tasks", icon: CheckSquare },
     { id: "finance", label: "Financeiro", href: "/finance", icon: DollarSign },
+    { id: "subgroups", label: "Subgrupos", href: "/subgroups", icon: UsersRound },
     { id: "insights", label: "Insights", href: "/finance/insights", icon: BarChart3 },
     { id: "pantry", label: "Despensa", href: "/pantry", icon: Package },
     {
@@ -56,6 +60,7 @@ const sections: { id: AppSection; label: string; href: string; icon: typeof Hous
     { id: "chat", label: "Chat da casa", href: "/chat", icon: MessageCircle },
     { id: "rules", label: "Regras", href: "/rules", icon: ScrollText },
     { id: "meetings", label: "Reuniões", href: "/meetings", icon: CalendarDays },
+    { id: "listings", label: "Anúncios", href: "/listings", icon: BedDouble },
     { id: "rooms", label: "Quartos", href: "/rooms", icon: BedDouble },
     { id: "settings", label: "Configurações", href: "/settings", icon: Settings },
 ];
@@ -63,6 +68,7 @@ const implementedSections: AppSection[] = [
     "home",
     "tasks",
     "finance",
+    "subgroups",
     "insights",
     "pantry",
     "shopping-list",
@@ -70,6 +76,7 @@ const implementedSections: AppSection[] = [
     "chat",
     "rules",
     "meetings",
+    "listings",
     "rooms",
     "settings",
 ];
@@ -144,7 +151,7 @@ export function AppSidebar({
     if (insideShell && !global) return null;
 
     return (
-        <aside className="flex shrink-0 flex-col border-b border-[#d9d0dc] bg-[#f8f4fa] px-3 py-3 md:sticky md:top-0 md:h-screen md:min-h-0 md:w-[220px] md:self-start md:overflow-y-auto md:border-b-0 md:border-r md:px-4 md:py-5">
+        <aside className="app-sidebar flex shrink-0 flex-col border-b border-[#d9d0dc] bg-[#f8f4fa] px-3 py-3 md:sticky md:top-0 md:h-screen md:min-h-0 md:w-[220px] md:self-start md:overflow-y-auto md:border-b-0 md:border-r md:px-4 md:py-5">
             <Link
                 href="/"
                 aria-label="FullHouse, ir para a página inicial"
@@ -160,8 +167,10 @@ export function AppSidebar({
                     />
                 </span>
                 <span>
-                    <span className="block font-bold leading-tight">FullHouse</span>
-                    <span className="block text-xs text-[#625c66]">
+                    <span className="app-sidebar-brand-name block font-bold leading-tight">
+                        FullHouse
+                    </span>
+                    <span className="app-sidebar-residence block text-[#625c66]">
                         {displayedResidenceName
                             ? displayedResidenceName.toLocaleLowerCase("pt-BR").startsWith("casa ")
                                 ? displayedResidenceName
@@ -184,7 +193,7 @@ export function AppSidebar({
                 ).map(({ id, label, href, icon: Icon }) => {
                     const active = id === activeSection;
                     const implemented = implementedSections.includes(id);
-                    const className = `flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1 text-center text-[10px] leading-tight md:h-12 md:min-h-0 md:flex-row md:justify-start md:gap-3 md:px-3 md:text-left md:text-sm ${
+                    const className = `flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1 text-center leading-tight md:min-h-12 md:flex-row md:justify-start md:gap-3 md:px-3 md:text-left ${
                         implemented
                             ? active
                                 ? "app-nav-active bg-white font-semibold text-[#4e812f]"
@@ -199,12 +208,16 @@ export function AppSidebar({
                             className={className}
                         >
                             <Icon size={17} />
-                            <span>{label}</span>
+                            <span className="app-sidebar-nav-label min-w-0 break-words">
+                                {label}
+                            </span>
                         </Link>
                     ) : (
                         <span key={id} aria-disabled="true" className={className}>
                             <Icon size={17} />
-                            <span>{label}</span>
+                            <span className="app-sidebar-nav-label min-w-0 break-words">
+                                {label}
+                            </span>
                         </span>
                     );
                 })}
@@ -212,13 +225,13 @@ export function AppSidebar({
             <button
                 type="button"
                 onClick={() => void logout()}
-                className="mt-3 flex min-h-11 cursor-pointer items-center justify-center gap-3 rounded-xl px-3 text-xs text-[#a14d55] transition-colors hover:bg-[#f8e9eb] hover:text-[#8e3540] md:mt-auto md:justify-start md:text-sm"
+                className="mt-3 flex min-h-11 cursor-pointer items-center justify-center gap-3 rounded-xl px-3 text-[#a14d55] transition-colors hover:bg-[#f8e9eb] hover:text-[#8e3540] md:mt-auto md:justify-start"
             >
                 <LogOut size={17} />
-                <span>Sair</span>
+                <span className="app-sidebar-logout-label">Sair</span>
             </button>
             {membershipError && membershipError.userId === userId && (
-                <p role="alert" className="mt-2 px-2 text-xs text-red-700">
+                <p role="alert" className="app-sidebar-error mt-2 px-2 text-red-700">
                     {membershipError.message}
                 </p>
             )}

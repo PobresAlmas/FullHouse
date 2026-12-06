@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     AlertCircle,
     CalendarDays,
-    CheckSquare,
     ChevronRight,
     CircleUserRound,
     LogOut,
@@ -30,8 +29,20 @@ import {
     RESIDENCE_MEMBERSHIP_CHANGED_EVENT,
     type Residence,
 } from "@/features/residences/api/residences.api";
-import { canCreateOrEditResidenceContent } from "@/features/residences/permissions";
 import {
+    canCreateOrEditResidenceContent,
+    isResidenceManager,
+} from "@/features/residences/permissions";
+import { HomeTaskPeriodControl } from "@/features/profile/components/HomeTaskPeriodControl";
+import {
+    getHomeTaskPeriod as loadHomeTaskPeriod,
+    HOME_TASK_PERIOD_CHANGED_EVENT,
+    updateHomeTaskPeriod,
+    type HomeTaskPeriod,
+} from "@/features/profile/api/home-task-period.api";
+import {
+    completePersonalTask,
+    completeTask,
     getTasks,
     getTaskMembers,
     type Task,
@@ -47,7 +58,14 @@ import {
     type PersonalHomeData,
     updateHouseNotice,
 } from "../api/home.api";
-import { dayInBusinessTime, dayOf, getHomeTaskMetrics, HOME_TIME_ZONE } from "../lib/home-metrics";
+import {
+    dayInBusinessTime,
+    dayOf,
+    getHomeTaskMetrics,
+    getHomeTasksForPeriod,
+    getHomeTaskPeriodBounds,
+    HOME_TIME_ZONE,
+} from "../lib/home-metrics";
 
 type Context = "residence" | "personal";
 type DashboardData = { tasks: Task[]; members: TaskMember[]; expenses: Expense[] };
@@ -63,6 +81,10 @@ const cardClass = "overflow-hidden rounded-xl border border-[#d2c8d5] bg-white/7
 
 function assigneeName(task: Task | PersonalHomeData["tasks"][number]) {
     return "assignee" in task ? ((task as Task).assignee?.name ?? "") : "";
+}
+
+function isResidenceTask(task: Task | PersonalHomeData["tasks"][number]): task is Task {
+    return "assignee" in task;
 }
 
 function dateLabel(value: string) {
@@ -140,6 +162,11 @@ export function HomePage() {
     const [profileMenuOpen, setProfileMenuOpen] = useState(false);
     const [loggingOut, setLoggingOut] = useState(false);
     const [logoutError, setLogoutError] = useState("");
+    const [homeTaskPeriod, setHomeTaskPeriod] = useState<HomeTaskPeriod | null>(null);
+    const [homeTaskPeriodError, setHomeTaskPeriodError] = useState("");
+    const [homeTaskCompletionError, setHomeTaskCompletionError] = useState("");
+    const [savingHomeTaskPeriod, setSavingHomeTaskPeriod] = useState(false);
+    const [completingTaskIds, setCompletingTaskIds] = useState<string[]>([]);
     const requestId = useRef(0);
     const residenceRequestId = useRef(0);
     const profileMenuRef = useRef<HTMLDivElement>(null);
@@ -153,6 +180,93 @@ export function HomePage() {
     const today = useMemo(() => dayInBusinessTime(), []);
     const userName = user?.name?.trim() || user?.email?.split("@")[0] || "bem-vindo(a)";
     const avatarName = user?.nickname?.trim() || user?.name?.trim() || user?.email?.trim() || "?";
+
+    useEffect(() => {
+        let active = true;
+        loadHomeTaskPeriod()
+            .then((period) => active && setHomeTaskPeriod(period))
+            .catch((error: unknown) => {
+                if (!active) return;
+                setHomeTaskPeriod("DAY");
+                setHomeTaskPeriodError(errorMessage(error));
+            });
+        const handlePeriodChanged = (event: Event) => {
+            const period = (event as CustomEvent<HomeTaskPeriod>).detail;
+            if (period) setHomeTaskPeriod(period);
+        };
+        window.addEventListener(HOME_TASK_PERIOD_CHANGED_EVENT, handlePeriodChanged);
+        return () => {
+            active = false;
+            window.removeEventListener(HOME_TASK_PERIOD_CHANGED_EVENT, handlePeriodChanged);
+        };
+    }, []);
+
+    async function chooseHomeTaskPeriod(period: HomeTaskPeriod) {
+        if (!homeTaskPeriod || period === homeTaskPeriod || savingHomeTaskPeriod) return;
+        const previous = homeTaskPeriod;
+        setHomeTaskPeriod(period);
+        setSavingHomeTaskPeriod(true);
+        setHomeTaskPeriodError("");
+        try {
+            const saved = await updateHomeTaskPeriod(period);
+            setHomeTaskPeriod(saved);
+        } catch (error: unknown) {
+            setHomeTaskPeriod(previous);
+            setHomeTaskPeriodError(errorMessage(error));
+        } finally {
+            setSavingHomeTaskPeriod(false);
+        }
+    }
+
+    async function completeHomeTask(task: Task | PersonalHomeData["tasks"][number]) {
+        if (completingTaskIds.includes(task.id) || task.status === "CONCLUIDA") return;
+        const taskResidenceId = selectedId;
+        const taskContext = context;
+        setCompletingTaskIds((current) => [...current, task.id]);
+        setHomeTaskCompletionError("");
+        try {
+            const completed =
+                taskContext === "personal"
+                    ? await completePersonalTask(task.id)
+                    : taskResidenceId
+                      ? await completeTask(taskResidenceId, task.id)
+                      : null;
+            if (!completed) return;
+            if (taskContext === "personal") {
+                setPersonalData((current) =>
+                    current
+                        ? {
+                              ...current,
+                              tasks: current.tasks.map((item) =>
+                                  item.id === completed.id
+                                      ? {
+                                            ...item,
+                                            status: completed.status,
+                                            completedAt: completed.completedAt,
+                                        }
+                                      : item
+                              ),
+                          }
+                        : current
+                );
+            } else {
+                setHomeData((current) =>
+                    current
+                        ? {
+                              ...current,
+                              tasks: current.tasks.map((item) =>
+                                  item.id === completed.id ? completed : item
+                              ),
+                          }
+                        : current
+                );
+            }
+        } catch (error: unknown) {
+            setHomeTaskCompletionError(errorMessage(error));
+        } finally {
+            setCompletingTaskIds((current) => current.filter((id) => id !== task.id));
+        }
+    }
 
     const applyResidenceList = useCallback((items: Residence[]) => {
         setResidences(items);
@@ -356,9 +470,16 @@ export function HomePage() {
 
     function chooseResidence(id: string) {
         if (!residences.some((residence) => residence.id === id)) return;
+        setHomeTaskCompletionError("");
         setSelectedId(id);
         setContext("residence");
         window.localStorage.setItem("fullhouse.home.residence", id);
+    }
+
+    function chooseHomeContext(nextContext: Context) {
+        if (nextContext === context) return;
+        setContext(nextContext);
+        setHomeTaskCompletionError("");
     }
 
     const hasCurrentContextData = loadedContextKey === requestKey;
@@ -380,7 +501,36 @@ export function HomePage() {
     const tasksHref = context === "personal" ? "/tasks?scope=personal" : "/tasks";
     const taskMetrics = getHomeTaskMetrics(tasks, today);
     const overdueTasks = taskMetrics.overdue;
-    const todayTasks = taskMetrics.today;
+    const periodBounds = homeTaskPeriod ? getHomeTaskPeriodBounds(homeTaskPeriod, today) : null;
+    const periodTasks = homeTaskPeriod
+        ? [
+              ...getHomeTasksForPeriod(tasks, homeTaskPeriod, today),
+              ...(periodBounds
+                  ? tasks.filter((task) => {
+                        const dueDay = dayOf(task.dueAt) ?? "";
+                        return (
+                            task.status === "CONCLUIDA" &&
+                            dueDay >= periodBounds.start &&
+                            dueDay < periodBounds.end
+                        );
+                    })
+                  : []),
+          ]
+        : [];
+    const periodTitle =
+        homeTaskPeriod === "WEEK"
+            ? "Tarefas desta semana"
+            : homeTaskPeriod === "MONTH"
+              ? "Tarefas deste mês"
+              : homeTaskPeriod === "DAY"
+                ? "Tarefas de hoje"
+                : "Tarefas";
+    const periodEmptyMessage =
+        homeTaskPeriod === "WEEK"
+            ? "Você não tem tarefas para esta semana."
+            : homeTaskPeriod === "MONTH"
+              ? "Você não tem tarefas para este mês."
+              : "Você não tem tarefas para hoje.";
     const expenses: HomeExpense[] =
         context === "personal"
             ? (currentPersonalData?.expenses ?? [])
@@ -441,8 +591,8 @@ export function HomePage() {
                                 houseName="Início"
                                 residences={residences}
                                 residenceId={selectedId}
-                                onPersonal={() => setContext("personal")}
-                                onHouse={() => setContext("residence")}
+                                onPersonal={() => chooseHomeContext("personal")}
+                                onHouse={() => chooseHomeContext("residence")}
                                 onResidenceChange={chooseResidence}
                             />
                         ) : null
@@ -587,7 +737,8 @@ export function HomePage() {
                                     <button
                                         type="button"
                                         onClick={() => {
-                                            if (context === "personal") setContext("residence");
+                                            if (context === "personal")
+                                                chooseHomeContext("residence");
                                             else void loadResidences();
                                         }}
                                         className="ml-2 underline"
@@ -650,43 +801,107 @@ export function HomePage() {
                                                 />
                                             }
                                             action={
-                                                <Link
-                                                    href={tasksHref}
-                                                    className="text-xs font-semibold text-[#4e812f]"
-                                                >
-                                                    {context === "personal"
-                                                        ? "Ver todas as tarefas pessoais →"
-                                                        : "Ver tarefas →"}
-                                                </Link>
+                                                <div className="flex flex-wrap items-center justify-end gap-2">
+                                                    <HomeTaskPeriodControl
+                                                        value={homeTaskPeriod ?? "DAY"}
+                                                        onChange={(period) =>
+                                                            void chooseHomeTaskPeriod(period)
+                                                        }
+                                                        disabled={
+                                                            !homeTaskPeriod || savingHomeTaskPeriod
+                                                        }
+                                                        compact
+                                                    />
+                                                    <Link
+                                                        href={tasksHref}
+                                                        className="text-xs font-semibold text-[#4e812f]"
+                                                    >
+                                                        {context === "personal"
+                                                            ? "Ver todas as tarefas pessoais →"
+                                                            : "Ver tarefas →"}
+                                                    </Link>
+                                                </div>
                                             }
                                         >
-                                            Tarefas de hoje{" "}
+                                            {periodTitle}{" "}
                                             <span className="rounded bg-[#e7f0e7] px-2 py-0.5 text-xs text-[#4e812f]">
-                                                {todayTasks.length}
+                                                {periodTasks.length}
                                             </span>
                                         </CardHeading>
+                                        {homeTaskPeriodError && (
+                                            <p
+                                                role="alert"
+                                                className="px-4 pt-3 text-sm text-red-700"
+                                            >
+                                                {homeTaskPeriodError}
+                                            </p>
+                                        )}
+                                        {homeTaskCompletionError && (
+                                            <p
+                                                role="alert"
+                                                className="px-4 pt-3 text-sm text-red-700"
+                                            >
+                                                {homeTaskCompletionError}
+                                            </p>
+                                        )}
                                         {currentHomeErrors.tasks ||
                                         (context === "personal" && currentPersonalError) ? (
                                             <Empty>
                                                 {currentHomeErrors.tasks || currentPersonalError}
                                             </Empty>
-                                        ) : todayTasks.length ? (
-                                            todayTasks.map((task) => (
+                                        ) : !homeTaskPeriod || isContextLoading ? (
+                                            <Empty>Carregando tarefas…</Empty>
+                                        ) : periodTasks.length ? (
+                                            periodTasks.map((task) => (
                                                 <div
                                                     key={task.id}
-                                                    className="flex items-center justify-between border-b border-[#e3dce5] px-4 py-3 last:border-0"
+                                                    className="flex min-w-0 items-center justify-between gap-3 border-b border-[#e3dce5] px-4 py-3 last:border-0"
                                                 >
-                                                    <div className="flex items-start gap-3">
-                                                        <CheckSquare
-                                                            size={17}
-                                                            className="mt-0.5 text-[#c6becb]"
-                                                        />
+                                                    <div className="flex min-w-0 items-center gap-3">
+                                                        {task.status === "CONCLUIDA" ? (
+                                                            <input
+                                                                aria-label={`${task.title} concluída`}
+                                                                type="checkbox"
+                                                                checked
+                                                                disabled
+                                                                readOnly
+                                                                className="size-4 shrink-0 rounded border-[#b8b1bc] accent-[#4e812f] disabled:opacity-100"
+                                                            />
+                                                        ) : task.status !== "CANCELADA" &&
+                                                          (context === "personal" ||
+                                                              isResidenceManager(
+                                                                  selectedResidence?.membership
+                                                                      ?.role
+                                                              ) ||
+                                                              (isResidenceTask(task) &&
+                                                                  task.assignee?.id ===
+                                                                      selectedResidence?.membership
+                                                                          ?.id)) ? (
+                                                            <input
+                                                                aria-label={`Concluir ${task.title}`}
+                                                                type="checkbox"
+                                                                checked={false}
+                                                                disabled={completingTaskIds.includes(
+                                                                    task.id
+                                                                )}
+                                                                onChange={() =>
+                                                                    void completeHomeTask(task)
+                                                                }
+                                                                className="size-4 shrink-0 cursor-pointer rounded border-[#b8b1bc] bg-transparent accent-[#4e812f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4e812f] disabled:cursor-wait disabled:opacity-50"
+                                                            />
+                                                        ) : null}
                                                         <div>
-                                                            <p className="text-sm font-semibold">
+                                                            <p
+                                                                className={`text-sm font-semibold ${task.status === "CONCLUIDA" ? "text-[#8a858d] line-through" : ""}`}
+                                                            >
                                                                 {task.title}
                                                             </p>
                                                             <p className="text-xs text-[#98929d]">
-                                                                Hoje
+                                                                {homeTaskPeriod === "DAY"
+                                                                    ? "Hoje"
+                                                                    : homeTaskPeriod === "WEEK"
+                                                                      ? "Esta semana"
+                                                                      : "Este mês"}
                                                                 {assigneeName(task)
                                                                     ? ` · ${assigneeName(task)}`
                                                                     : ""}
@@ -700,7 +915,7 @@ export function HomePage() {
                                                 </div>
                                             ))
                                         ) : (
-                                            <Empty>Você não tem tarefas para hoje.</Empty>
+                                            <Empty>{periodEmptyMessage}</Empty>
                                         )}
                                     </section>
 

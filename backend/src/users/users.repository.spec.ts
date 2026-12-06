@@ -48,6 +48,39 @@ describe("UserRepository", () => {
         expect(prisma.usuario.findUnique).toHaveBeenCalledWith({ where: { id: "u1" } });
     });
 
+    it("reads and updates the authenticated user's home task period", async () => {
+        prisma.usuario.findUnique.mockResolvedValue({ periodo_tarefas_home: "DAY" });
+        await repository.getHomeTaskPeriod("u1");
+        expect(prisma.usuario.findUnique).toHaveBeenCalledWith({
+            where: { id: "u1" },
+            select: { periodo_tarefas_home: true },
+        });
+        prisma.usuario.update.mockResolvedValue({ periodo_tarefas_home: "WEEK" });
+        await repository.updateHomeTaskPeriod("u1", "WEEK");
+        expect(prisma.usuario.update).toHaveBeenCalledWith({
+            where: { id: "u1" },
+            data: { periodo_tarefas_home: "WEEK" },
+            select: { periodo_tarefas_home: true },
+        });
+    });
+
+    it("reads and updates only the selected user's text size", async () => {
+        prisma.usuario.findUnique.mockResolvedValue({ tamanho_texto: "DEFAULT" });
+        await repository.getTextSize("u1");
+        expect(prisma.usuario.findUnique).toHaveBeenCalledWith({
+            where: { id: "u1" },
+            select: { tamanho_texto: true },
+        });
+
+        prisma.usuario.update.mockResolvedValue({ tamanho_texto: "LARGE" });
+        await repository.updateTextSize("u1", "LARGE");
+        expect(prisma.usuario.update).toHaveBeenCalledWith({
+            where: { id: "u1" },
+            data: { tamanho_texto: "LARGE" },
+            select: { tamanho_texto: true },
+        });
+    });
+
     it("creates and updates user records", async () => {
         const data = {
             nome: "Ana",

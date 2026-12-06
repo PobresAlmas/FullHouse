@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { Prisma } from "../generated/prisma/client.js";
+import type { TextSizePreference } from "./dto/text-size.dto.js";
 
 @Injectable()
 export class UserRepository {
@@ -34,6 +35,36 @@ export class UserRepository {
         return this.prisma.usuario.update({
             where: { id },
             data,
+        });
+    }
+
+    getHomeTaskPeriod(id: string) {
+        return this.prisma.usuario.findUnique({
+            where: { id },
+            select: { periodo_tarefas_home: true },
+        });
+    }
+
+    updateHomeTaskPeriod(id: string, period: "DAY" | "WEEK" | "MONTH") {
+        return this.prisma.usuario.update({
+            where: { id },
+            data: { periodo_tarefas_home: period },
+            select: { periodo_tarefas_home: true },
+        });
+    }
+
+    getTextSize(id: string) {
+        return this.prisma.usuario.findUnique({
+            where: { id },
+            select: { tamanho_texto: true },
+        });
+    }
+
+    updateTextSize(id: string, textSize: TextSizePreference) {
+        return this.prisma.usuario.update({
+            where: { id },
+            data: { tamanho_texto: textSize },
+            select: { tamanho_texto: true },
         });
     }
 

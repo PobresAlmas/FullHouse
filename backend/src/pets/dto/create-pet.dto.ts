@@ -1,9 +1,9 @@
 import { Transform } from "class-transformer";
 import {
     IsDateString,
+    IsBoolean,
     IsOptional,
     IsString,
-    IsUrl,
     Matches,
     MaxLength,
     MinLength,
@@ -23,6 +23,10 @@ export class CreatePetDto {
     species!: string;
 
     @IsOptional()
+    @IsBoolean()
+    isCustomSpecies?: boolean;
+
+    @IsOptional()
     @IsString()
     @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
     @MaxLength(100, { message: "A raça deve ter no máximo 100 caracteres." })
@@ -33,8 +37,4 @@ export class CreatePetDto {
     @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "Informe a data no formato AAAA-MM-DD." })
     birthDate?: string | null;
 
-    @IsOptional()
-    @IsUrl({}, { message: "Informe uma URL de foto válida." })
-    @MaxLength(500, { message: "A URL da foto deve ter no máximo 500 caracteres." })
-    photoUrl?: string | null;
 }

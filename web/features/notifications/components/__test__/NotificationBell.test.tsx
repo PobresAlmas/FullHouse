@@ -65,7 +65,7 @@ describe("NotificationBell", () => {
         });
     });
 
-    it("opens the announcement in Moradores from the room interest card", async () => {
+    it("opens the announcement management page from the room interest card", async () => {
         vi.mocked(getNotifications).mockResolvedValue({
             items: [
                 {
@@ -96,7 +96,7 @@ describe("NotificationBell", () => {
         const link = await screen.findByRole("link", { name: "Novo interesse em um quarto" });
         expect(link).toHaveAttribute(
             "href",
-            "/settings?section=members&listingId=listing-1#anuncios-da-casa"
+            "/listings?listingId=listing-1"
         );
         const message = screen.getByText(pendingInvite.mensagem);
         expect(link).toContainElement(message);

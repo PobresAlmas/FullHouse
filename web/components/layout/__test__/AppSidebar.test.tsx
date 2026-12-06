@@ -27,7 +27,7 @@ describe("AppSidebar", () => {
         render(<AppSidebar activeSection="finance" noResidence={false} />);
 
         const navigation = screen.getByRole("navigation", { name: "Navegação principal" });
-        expect(navigation.querySelectorAll("a")).toHaveLength(11);
+        expect(navigation.querySelectorAll("a")).toHaveLength(13);
         expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
         expect(screen.getByRole("link", { name: "Tarefas" })).toHaveAttribute("href", "/tasks");
         expect(screen.getByRole("link", { name: "Configurações" })).toHaveAttribute(
@@ -38,6 +38,17 @@ describe("AppSidebar", () => {
             "aria-current",
             "page"
         );
+        expect(screen.getByRole("link", { name: "Subgrupos" })).toHaveAttribute(
+            "href",
+            "/subgroups"
+        );
+        expect(screen.getByRole("link", { name: "Insights" })).toHaveAttribute(
+            "href",
+            "/finance/insights"
+        );
+        const links = [...navigation.querySelectorAll("a")].map((link) => link.textContent);
+        expect(links.indexOf("Subgrupos")).toBe(links.indexOf("Financeiro") + 1);
+        expect(links.indexOf("Insights")).toBe(links.indexOf("Subgrupos") + 1);
         expect(screen.getByRole("link", { name: "Despensa" })).toHaveAttribute("href", "/pantry");
         expect(screen.getByRole("link", { name: "Lista de compras" })).toHaveAttribute(
             "href",
@@ -47,6 +58,9 @@ describe("AppSidebar", () => {
         expect(screen.getByRole("link", { name: "Chat da casa" })).toHaveAttribute("href", "/chat");
         expect(screen.getByRole("link", { name: "Regras" })).toHaveAttribute("href", "/rules");
         expect(screen.getByRole("link", { name: "Reuniões" })).toHaveAttribute("href", "/meetings");
+        expect(screen.getByRole("link", { name: "Anúncios" })).toHaveAttribute("href", "/listings");
+        expect(links.indexOf("Anúncios")).toBe(links.indexOf("Reuniões") + 1);
+        expect(links.indexOf("Configurações")).toBe(links.indexOf("Anúncios") + 1);
         expect(screen.queryByRole("link", { name: "Quartos" })).not.toBeInTheDocument();
         expect(screen.queryByRole("link", { name: "Perfil" })).not.toBeInTheDocument();
         expect(screen.getByText("Nenhuma casa associada")).toBeInTheDocument();
@@ -55,10 +69,51 @@ describe("AppSidebar", () => {
     it("logs out from the understated bottom menu item", () => {
         render(<AppSidebar activeSection="home" noResidence={false} />);
 
+        const sidebar = screen.getByRole("complementary");
         fireEvent.click(screen.getByRole("button", { name: "Sair" }));
 
         expect(authState.logout).toHaveBeenCalledOnce();
+        expect(sidebar).toHaveClass("app-sidebar");
         expect(screen.getByRole("button", { name: "Sair" })).toHaveClass("text-[#a14d55]");
+        expect(screen.getByRole("button", { name: "Sair" })).not.toHaveClass(
+            "text-xs",
+            "md:text-sm"
+        );
+        expect(screen.getByRole("button", { name: "Sair" }).querySelector("svg")).toHaveAttribute(
+            "width",
+            "17"
+        );
+    });
+
+    it("uses shared sidebar typography tokens without changing navigation", () => {
+        render(<AppSidebar activeSection="finance" noResidence={false} />);
+
+        const navigation = screen.getByRole("navigation", { name: "Navegação principal" });
+        const financeLink = screen.getByRole("link", { name: "Financeiro" });
+        expect(financeLink.querySelector("span")).toHaveClass("app-sidebar-nav-label");
+        expect(financeLink).not.toHaveClass("text-[10px]", "md:text-sm");
+        expect(financeLink.querySelector("svg")).toHaveAttribute("width", "17");
+        expect(screen.getByText("FullHouse")).toHaveClass("app-sidebar-brand-name");
+        expect(screen.getByText("Nenhuma casa associada")).toHaveClass("app-sidebar-residence");
+        expect(navigation.querySelectorAll("a")).toHaveLength(13);
+    });
+
+    it("marks Subgrupos as the active page", () => {
+        render(<AppSidebar activeSection="subgroups" noResidence={false} />);
+
+        expect(screen.getByRole("link", { name: "Subgrupos" })).toHaveAttribute(
+            "aria-current",
+            "page"
+        );
+    });
+
+    it("marks Anúncios as the active page", () => {
+        render(<AppSidebar activeSection="listings" noResidence={false} />);
+
+        expect(screen.getByRole("link", { name: "Anúncios" })).toHaveAttribute(
+            "aria-current",
+            "page"
+        );
     });
 
     it("shows personal tasks, home, room search, and settings when no residence is linked", () => {
@@ -66,12 +121,14 @@ describe("AppSidebar", () => {
 
         expect(screen.getByRole("link", { name: "Home" })).not.toHaveAttribute("aria-current");
         expect(screen.getByRole("link", { name: "Quartos" })).toHaveAttribute("href", "/rooms");
+        expect(screen.queryByRole("link", { name: "Anúncios" })).not.toBeInTheDocument();
         expect(screen.getByRole("link", { name: "Tarefas" })).toHaveAttribute("href", "/tasks");
         expect(screen.getByRole("link", { name: "Configurações" })).toHaveAttribute(
             "aria-current",
             "page"
         );
         expect(screen.queryByRole("link", { name: "Financeiro" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: "Subgrupos" })).not.toBeInTheDocument();
     });
 
     it("shows the selected residence name", () => {
@@ -94,6 +151,7 @@ describe("AppSidebar", () => {
         await waitFor(() => {
             expect(screen.getByRole("link", { name: "Quartos" })).toHaveAttribute("href", "/rooms");
             expect(screen.queryByRole("link", { name: "Financeiro" })).not.toBeInTheDocument();
+            expect(screen.queryByRole("link", { name: "Anúncios" })).not.toBeInTheDocument();
         });
         expect(screen.getByRole("link", { name: "Configurações" })).toHaveAttribute(
             "href",

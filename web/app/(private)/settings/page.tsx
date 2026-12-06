@@ -27,6 +27,10 @@ export default async function SettingsRoute({
     const section: Section = sections.includes(sectionValue as Section)
         ? (sectionValue as Section)
         : "house";
+    const listingId = one(params.listingId);
+    if (section === "members" && listingId) {
+        redirect(`/listings?listingId=${encodeURIComponent(listingId)}`);
+    }
     const tabValue = one(params.tab);
     const tab: PreferenceTab = preferenceTabs.includes(tabValue as PreferenceTab)
         ? (tabValue as PreferenceTab)
@@ -44,7 +48,6 @@ export default async function SettingsRoute({
         <SettingsPage
             section={section}
             tab={section === "preferences" ? tab : "general"}
-            requestedListingId={section === "members" ? one(params.listingId) : undefined}
         />
     );
 }

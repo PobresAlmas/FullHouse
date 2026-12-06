@@ -12,6 +12,8 @@ import { UserRepository } from "./users.repository.js";
 import { StorageService } from "../storage/storage.service.js";
 import { toUserResponse } from "./users.mapper.js";
 import { UpdateProfileDto } from "./dto/update-profile.dto.js";
+import type { HomeTaskPeriod } from "./dto/home-task-period.dto.js";
+import type { TextSizePreference } from "./dto/text-size.dto.js";
 
 @Injectable()
 export class UsersService {
@@ -38,6 +40,28 @@ export class UsersService {
 
     async getProfile(userId: string) {
         return toUserResponse(await this.findById(userId));
+    }
+
+    async getHomeTaskPeriod(userId: string) {
+        const result = await this.repository.getHomeTaskPeriod(userId);
+        if (!result) throw new NotFoundException("Usuário não encontrado.");
+        return { period: result.periodo_tarefas_home };
+    }
+
+    async updateHomeTaskPeriod(userId: string, period: HomeTaskPeriod) {
+        const result = await this.repository.updateHomeTaskPeriod(userId, period);
+        return { period: result.periodo_tarefas_home };
+    }
+
+    async getTextSize(userId: string) {
+        const result = await this.repository.getTextSize(userId);
+        if (!result) throw new NotFoundException("Usuário não encontrado.");
+        return { textSize: result.tamanho_texto };
+    }
+
+    async updateTextSize(userId: string, textSize: TextSizePreference) {
+        const result = await this.repository.updateTextSize(userId, textSize);
+        return { textSize: result.tamanho_texto };
     }
 
     async updateProfile(userId: string, data: UpdateProfileDto) {
