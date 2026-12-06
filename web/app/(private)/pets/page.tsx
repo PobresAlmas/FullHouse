@@ -25,8 +25,10 @@ import {
     getPetResidenceMembers,
     getPetResidences,
     getPets,
+    removePetPhoto,
     updatePet,
     updatePetCareLog,
+    uploadPetPhoto,
 } from "@/features/pets/api/pets.api";
 import type {
     Pet,
@@ -37,6 +39,7 @@ import type {
     PetResidence,
     PetResidenceMember,
 } from "@/features/pets/api/pets.api";
+import { PetPhotoField } from "@/features/pets/components/PetPhotoField";
 import { getExpenses } from "@/features/expenses/api/expenses.api";
 import type { Expense } from "@/features/expenses/api/expenses.api";
 import { useAuth } from "@/features/auth/hooks/useAuth";
@@ -47,7 +50,8 @@ import {
     isResidenceManager,
 } from "@/features/residences/permissions";
 
-const emptyPet: PetInput = { name: "", species: "", breed: "", birthDate: "", photoUrl: "" };
+const emptyPet: PetInput = { name: "", species: "", breed: "", birthDate: "" };
+const predefinedSpecies = ["Cachorro", "Gato", "Pássaro", "Coelho", "Outro"];
 const emptyCare: PetCareLogInput = {
     type: "VACCINE",
     title: "",
@@ -98,13 +102,20 @@ export default function PetsPage() {
     const [members, setMembers] = useState<PetResidenceMember[]>([]);
     const [expenses, setExpenses] = useState<Expense[]>([]);
     const [form, setForm] = useState<PetInput>(emptyPet);
+    const [customSpecies, setCustomSpecies] = useState("");
+    const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null);
+    const [photoPreview, setPhotoPreview] = useState("");
+    const [photoRemoved, setPhotoRemoved] = useState(false);
+    const [photoError, setPhotoError] = useState("");
     const [careForm, setCareForm] = useState<PetCareLogInput>(emptyCare);
     const [editingCare, setEditingCare] = useState<PetCareLog | null>(null);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [savingCare, setSavingCare] = useState(false);
+    const [uploadingPhoto, setUploadingPhoto] = useState(false);
     const [error, setError] = useState("");
     const [formError, setFormError] = useState("");
+    const [speciesError, setSpeciesError] = useState("");
     const [notice, setNotice] = useState("");
     const [showCareForm, setShowCareForm] = useState(false);
     const [confirmPetDelete, setConfirmPetDelete] = useState(false);
@@ -120,6 +131,11 @@ export default function PetsPage() {
         currentMember?.canEditContent
     );
     const canManageResidenceContent = isResidenceManager(currentMember?.role);
+
+    useEffect(() => {
+        if (!photoPreview) return;
+        return () => URL.revokeObjectURL(photoPreview);
+    }, [photoPreview]);
 
     const loadResidenceData = useCallback(
         async (id: string, active: () => boolean = () => true) => {
@@ -162,6 +178,10 @@ export default function PetsPage() {
         setResidenceId(id);
         setSelectedPet(null);
         setForm(emptyPet);
+        setSelectedPhoto(null);
+        setPhotoPreview("");
+        setPhotoRemoved(false);
+        setPhotoError("");
         setError("");
         setNotice("");
         setLoading(true);
@@ -177,7 +197,13 @@ export default function PetsPage() {
     function startNewPet() {
         setSelectedPet(null);
         setForm(emptyPet);
+        setSelectedPhoto(null);
+        setPhotoPreview("");
+        setPhotoRemoved(false);
+        setPhotoError("");
+        setCustomSpecies("");
         setFormError("");
+        setSpeciesError("");
         setNotice("");
         setConfirmPetDelete(false);
     }
@@ -188,13 +214,19 @@ export default function PetsPage() {
         try {
             const detail = await getPet(residenceId, pet.id);
             setSelectedPet(detail);
+            const isCustom = detail.isCustomSpecies || !predefinedSpecies.includes(detail.species);
             setForm({
                 name: detail.name,
-                species: detail.species,
+                species: isCustom ? "Outro" : detail.species,
                 breed: detail.breed ?? "",
                 birthDate: detail.birthDate ?? "",
-                photoUrl: detail.photoUrl ?? "",
             });
+            setSelectedPhoto(null);
+            setPhotoPreview("");
+            setPhotoRemoved(false);
+            setPhotoError("");
+            setCustomSpecies(isCustom ? detail.species : "");
+            setSpeciesError("");
             setShowCareForm(false);
             setEditingCare(null);
         } catch (loadError: unknown) {
@@ -205,6 +237,7 @@ export default function PetsPage() {
     async function handlePetSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         setFormError("");
+        setSpeciesError("");
         if (!residenceId) {
             setFormError("Selecione uma casa ativa para cadastrar o pet.");
             return;
@@ -213,25 +246,55 @@ export default function PetsPage() {
             setFormError("Preencha o nome e a espécie do pet.");
             return;
         }
+        if (form.species === "Outro" && !customSpecies.trim()) {
+            setSpeciesError("Especifique a espécie do pet.");
+            return;
+        }
         setSaving(true);
+        const isCreating = !selectedPet;
         const payload: PetInput = {
             name: form.name.trim(),
-            species: form.species.trim(),
+            species: form.species === "Outro" ? customSpecies.trim() : form.species,
+            isCustomSpecies: form.species === "Outro",
             breed: form.breed?.trim() || null,
             birthDate: form.birthDate || null,
-            photoUrl: form.photoUrl?.trim() || null,
         };
         try {
             const result = selectedPet
                 ? await updatePet(residenceId, selectedPet.id, payload)
                 : await createPet(residenceId, payload);
+            setSelectedPet({ ...result, careLogs: selectedPet?.careLogs ?? [] });
             await loadResidenceData(residenceId);
-            if (selectedPet) {
-                setSelectedPet({ ...result, careLogs: selectedPet.careLogs ?? [] });
-            } else {
-                await choosePet(result);
+
+            let savedPet = result;
+            if (selectedPhoto || (photoRemoved && result.photoUrl)) {
+                setUploadingPhoto(true);
+                try {
+                    savedPet = selectedPhoto
+                        ? await uploadPetPhoto(residenceId, result.id, selectedPhoto)
+                        : await removePetPhoto(residenceId, result.id);
+                } catch (photoSaveError: unknown) {
+                    setPhotoError(getErrorMessage(photoSaveError));
+                    setSelectedPhoto(null);
+                    setPhotoPreview("");
+                    setPhotoRemoved(false);
+                    setSelectedPet({ ...result, careLogs: selectedPet?.careLogs ?? [] });
+                    setNotice("Os dados do pet foram salvos, mas a foto não foi atualizada.");
+                    return;
+                } finally {
+                    setUploadingPhoto(false);
+                }
             }
-            setNotice(selectedPet ? "Pet atualizado com sucesso." : "Pet cadastrado com sucesso.");
+            setSelectedPhoto(null);
+            setPhotoPreview("");
+            setPhotoRemoved(false);
+            setPhotoError("");
+            setSelectedPet({ ...savedPet, careLogs: selectedPet?.careLogs ?? [] });
+            await loadResidenceData(residenceId);
+            if (isCreating) {
+                startNewPet();
+            }
+            setNotice(isCreating ? "Pet cadastrado com sucesso." : "Pet atualizado com sucesso.");
         } catch (saveError: unknown) {
             setFormError(getErrorMessage(saveError));
         } finally {
@@ -420,21 +483,48 @@ export default function PetsPage() {
                                             <SystemSelect
                                                 required
                                                 value={form.species}
-                                                onChange={(event) =>
+                                                onChange={(event) => {
+                                                    setSpeciesError("");
+                                                    if (event.target.value !== "Outro") {
+                                                        setCustomSpecies("");
+                                                    }
                                                     setForm({
                                                         ...form,
                                                         species: event.target.value,
                                                     })
-                                                }
+                                                }}
                                                 className={inputClass}
                                             >
                                                 <option value="">Selecione a espécie</option>
                                                 <option value="Cachorro">Cachorro</option>
                                                 <option value="Gato">Gato</option>
                                                 <option value="Pássaro">Pássaro</option>
+                                                <option value="Coelho">Coelho</option>
                                                 <option value="Outro">Outro</option>
                                             </SystemSelect>
                                         </FormField>
+                                        {form.species === "Outro" && (
+                                            <FormField label="Especifique a espécie" required>
+                                                <input
+                                                    required
+                                                    maxLength={100}
+                                                    value={customSpecies}
+                                                    onChange={(event) => {
+                                                        setCustomSpecies(event.target.value);
+                                                        setSpeciesError("");
+                                                    }}
+                                                    placeholder="Ex.: Hamster, Tartaruga..."
+                                                    aria-invalid={Boolean(speciesError)}
+                                                    aria-describedby={speciesError ? "custom-species-error" : undefined}
+                                                    className={inputClass}
+                                                />
+                                                {speciesError && (
+                                                    <span id="custom-species-error" role="alert" className="text-xs text-red-700">
+                                                        {speciesError}
+                                                    </span>
+                                                )}
+                                            </FormField>
+                                        )}
                                         <FormField label="Raça">
                                             <input
                                                 maxLength={100}
@@ -459,21 +549,27 @@ export default function PetsPage() {
                                                 className={inputClass}
                                             />
                                         </FormField>
-                                        <FormField label="URL da foto">
-                                            <input
-                                                type="url"
-                                                maxLength={500}
-                                                value={form.photoUrl ?? ""}
-                                                onChange={(event) =>
-                                                    setForm({
-                                                        ...form,
-                                                        photoUrl: event.target.value,
-                                                    })
-                                                }
-                                                placeholder="https://..."
-                                                className={inputClass}
-                                            />
-                                        </FormField>
+                                        <PetPhotoField
+                                            savedPhotoUrl={selectedPet?.photoUrl ?? null}
+                                            previewUrl={photoPreview || null}
+                                            hasPendingRemoval={photoRemoved}
+                                            fileName={selectedPhoto?.name}
+                                            disabled={saving}
+                                            uploading={uploadingPhoto}
+                                            error={photoError}
+                                            onSelect={(file) => {
+                                                setPhotoError("");
+                                                setPhotoRemoved(false);
+                                                setSelectedPhoto(file);
+                                                setPhotoPreview(file ? URL.createObjectURL(file) : "");
+                                            }}
+                                            onRemove={() => {
+                                                setPhotoError("");
+                                                setSelectedPhoto(null);
+                                                setPhotoPreview("");
+                                                setPhotoRemoved(Boolean(selectedPet?.photoUrl));
+                                            }}
+                                        />
                                         {formError && (
                                             <p
                                                 role="alert"

@@ -29,6 +29,7 @@ export interface Pet {
     id: string;
     name: string;
     species: string;
+    isCustomSpecies?: boolean;
     breed: string | null;
     birthDate: string | null;
     residenceId: string;
@@ -41,9 +42,9 @@ export interface Pet {
 export interface PetInput {
     name: string;
     species: string;
+    isCustomSpecies?: boolean;
     breed?: string | null;
     birthDate?: string | null;
-    photoUrl?: string | null;
 }
 
 export interface PetCareLogInput {
@@ -85,6 +86,27 @@ export async function createPet(residenceId: string, data: PetInput): Promise<Pe
 
 export async function updatePet(residenceId: string, petId: string, data: PetInput): Promise<Pet> {
     const response = await api.patch<Pet>("/residences/" + residenceId + "/pets/" + petId, data);
+    return response.data;
+}
+
+export async function uploadPetPhoto(
+    residenceId: string,
+    petId: string,
+    file: File
+): Promise<Pet> {
+    const formData = new FormData();
+    formData.append("photo", file);
+    const response = await api.post<Pet>(
+        "/residences/" + residenceId + "/pets/" + petId + "/photo",
+        formData
+    );
+    return response.data;
+}
+
+export async function removePetPhoto(residenceId: string, petId: string): Promise<Pet> {
+    const response = await api.delete<Pet>(
+        "/residences/" + residenceId + "/pets/" + petId + "/photo"
+    );
     return response.data;
 }
 

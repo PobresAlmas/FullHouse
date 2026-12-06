@@ -10,7 +10,9 @@ import {
     getPetResidenceMembers,
     getPetResidences,
     getPets,
+    removePetPhoto,
     updatePet,
+    uploadPetPhoto,
 } from "@/features/pets/api/pets.api";
 import type { Pet, PetResidence } from "@/features/pets/api/pets.api";
 import { getExpenses } from "@/features/expenses/api/expenses.api";
@@ -27,8 +29,10 @@ vi.mock("@/features/pets/api/pets.api", () => ({
     getPetResidenceMembers: vi.fn(),
     getPetResidences: vi.fn(),
     getPets: vi.fn(),
+    removePetPhoto: vi.fn(),
     updatePet: vi.fn(),
     updatePetCareLog: vi.fn(),
+    uploadPetPhoto: vi.fn(),
 }));
 
 vi.mock("@/features/expenses/api/expenses.api", () => ({ getExpenses: vi.fn() }));
@@ -58,6 +62,14 @@ const pet: Pet = {
 describe("PetsPage", () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        Object.defineProperty(URL, "createObjectURL", {
+            configurable: true,
+            value: vi.fn(() => "blob:pet-photo-preview"),
+        });
+        Object.defineProperty(URL, "revokeObjectURL", {
+            configurable: true,
+            value: vi.fn(),
+        });
         vi.mocked(getPetResidences).mockResolvedValue([residence]);
         vi.mocked(getPetResidenceMembers).mockResolvedValue([
             { id: "participation-1", name: "Emilson", role: "ADMINISTRADOR" },
@@ -109,6 +121,144 @@ describe("PetsPage", () => {
         await selectSystemOption(user, selector, otherResidence.name);
 
         await waitFor(() => expect(getPets).toHaveBeenCalledWith(otherResidence.id));
+    });
+
+    it("does not show photo mutation controls to a read-only residence member", async () => {
+        const user = userEvent.setup();
+        const readOnlyResidence = createResidenceFixture({
+            membership: { id: "member-readonly", role: "MORADOR" },
+            creationEditPolicy: "LIDERES",
+        });
+        vi.mocked(getPetResidences).mockResolvedValue([readOnlyResidence]);
+        vi.mocked(getPets).mockResolvedValue([{ ...pet, photoUrl: "https://cdn.example/pet.png" }]);
+        render(<PetsPage />);
+        await user.click(await screen.findByRole("button", { name: /Mel.*Golden Retriever/ }));
+        expect(screen.queryByLabelText("Escolher foto do pet")).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Alterar foto" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Remover foto" })).not.toBeInTheDocument();
+    });
+
+    it("creates a pet first and then uploads its selected photo", async () => {
+        const user = userEvent.setup();
+        const createdPet = { ...pet, id: "pet-new" };
+        const uploadedPet = { ...createdPet, photoUrl: "https://cdn.example/pet.png" };
+        vi.mocked(createPet).mockResolvedValue(createdPet);
+        vi.mocked(uploadPetPhoto).mockResolvedValue(uploadedPet);
+        render(<PetsPage />);
+        await user.type(await screen.findByLabelText(/Nome do pet/), "Mel");
+        await selectSystemOption(user, screen.getByRole("combobox", { name: "Espécie" }), "Cachorro");
+        const photo = new File(["image"], "mel.png", { type: "image/png" });
+        fireEvent.change(screen.getByLabelText("Escolher foto do pet"), { target: { files: [photo] } });
+        expect(screen.getByRole("img", { name: "Prévia da foto do pet" })).toHaveAttribute(
+            "src", "blob:pet-photo-preview"
+        );
+        await user.click(screen.getByRole("button", { name: /Salvar pet/ }));
+        await waitFor(() => expect(uploadPetPhoto).toHaveBeenCalledWith(residence.id, "pet-new", photo));
+        expect(createPet).toHaveBeenCalledWith(residence.id, expect.not.objectContaining({ photoUrl: expect.anything() }));
+    });
+
+    it("keeps the saved image visible when replacing a photo fails", async () => {
+        const user = userEvent.setup();
+        const petWithPhoto = { ...pet, photoUrl: "https://cdn.example/old.png" };
+        vi.mocked(getPets).mockResolvedValue([petWithPhoto]);
+        vi.mocked(getPet).mockResolvedValue(petWithPhoto);
+        vi.mocked(updatePet).mockResolvedValue(petWithPhoto);
+        vi.mocked(uploadPetPhoto).mockRejectedValue({ message: "Storage indisponível" });
+        render(<PetsPage />);
+        await user.click(await screen.findByRole("button", { name: /Mel.*Golden Retriever/ }));
+        const file = new File(["new"], "new.png", { type: "image/png" });
+        fireEvent.change(screen.getByLabelText("Escolher foto do pet"), { target: { files: [file] } });
+        expect(screen.getByRole("img", { name: "Prévia da foto do pet" })).toHaveAttribute(
+            "src", "blob:pet-photo-preview"
+        );
+        await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+        expect(await screen.findByText("Storage indisponível")).toBeInTheDocument();
+        expect(screen.getByRole("img", { name: "Prévia da foto do pet" })).toHaveAttribute(
+            "src", "https://cdn.example/old.png"
+        );
+    });
+
+    it("removes a saved pet photo only after the pet edit is saved", async () => {
+        const user = userEvent.setup();
+        const petWithPhoto = { ...pet, photoUrl: "https://cdn.example/old.png" };
+        vi.mocked(getPets).mockResolvedValue([petWithPhoto]);
+        vi.mocked(getPet).mockResolvedValue(petWithPhoto);
+        vi.mocked(updatePet).mockResolvedValue(petWithPhoto);
+        vi.mocked(removePetPhoto).mockResolvedValue({ ...petWithPhoto, photoUrl: null });
+        render(<PetsPage />);
+        await user.click(await screen.findByRole("button", { name: /Mel.*Golden Retriever/ }));
+        await user.click(screen.getByRole("button", { name: "Remover foto" }));
+        expect(screen.queryByRole("img", { name: "Prévia da foto do pet" })).not.toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+        await waitFor(() => expect(removePetPhoto).toHaveBeenCalledWith(residence.id, pet.id));
+        expect(screen.queryByRole("img", { name: "Prévia da foto do pet" })).not.toBeInTheDocument();
+    });
+
+    it("offers Coelho and validates and trims a custom species", async () => {
+        const user = userEvent.setup();
+        vi.mocked(createPet).mockResolvedValue(pet);
+        render(<PetsPage />);
+        await user.type(await screen.findByLabelText(/Nome do pet/), "Nina");
+        await selectSystemOption(user, screen.getByRole("combobox", { name: "Espécie" }), "Coelho");
+        expect(screen.queryByLabelText(/Especifique a espécie/)).not.toBeInTheDocument();
+        await selectSystemOption(user, screen.getByRole("combobox", { name: "Espécie" }), "Outro");
+        const customInput = screen.getByLabelText(/Especifique a espécie/);
+        expect(customInput).toHaveAttribute("placeholder", "Ex.: Hamster, Tartaruga...");
+        await user.type(customInput, "   ");
+        await user.click(screen.getByRole("button", { name: /Salvar pet/ }));
+        expect(await screen.findByText("Especifique a espécie do pet.")).toBeInTheDocument();
+        expect(createPet).not.toHaveBeenCalled();
+        await user.clear(customInput);
+        await user.type(customInput, "  Hamster  ");
+        await user.click(screen.getByRole("button", { name: /Salvar pet/ }));
+        await waitFor(() => expect(createPet).toHaveBeenCalledWith(residence.id, expect.objectContaining({
+            species: "Hamster", isCustomSpecies: true,
+        })));
+    });
+
+    it("loads custom species for editing and clears it when switching to Coelho", async () => {
+        const user = userEvent.setup();
+        const customPet = { ...pet, species: "Hamster", isCustomSpecies: true };
+        vi.mocked(getPets).mockResolvedValue([customPet]);
+        vi.mocked(getPet).mockResolvedValue(customPet);
+        vi.mocked(updatePet).mockResolvedValue({ ...customPet, species: "Coelho", isCustomSpecies: false });
+        render(<PetsPage />);
+        await user.click(await screen.findByRole("button", { name: /Mel.*Golden Retriever/ }));
+        expect(await screen.findByLabelText(/Especifique a espécie/)).toHaveValue("Hamster");
+        await selectSystemOption(user, screen.getByRole("combobox", { name: "Espécie" }), "Coelho");
+        expect(screen.queryByLabelText(/Especifique a espécie/)).not.toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+        await waitFor(() => expect(updatePet).toHaveBeenCalledWith(residence.id, pet.id, expect.objectContaining({
+            species: "Coelho", isCustomSpecies: false,
+        })));
+        expect(updatePet).not.toHaveBeenCalledWith(residence.id, pet.id, expect.objectContaining({ species: "Hamster" }));
+    });
+
+    it("treats an unrecognized legacy species as editable custom text", async () => {
+        const user = userEvent.setup();
+        const legacyPet = { ...pet, species: "Iguana" };
+        vi.mocked(getPets).mockResolvedValue([legacyPet]);
+        vi.mocked(getPet).mockResolvedValue(legacyPet);
+        render(<PetsPage />);
+        await user.click(await screen.findByRole("button", { name: /Mel.*Golden Retriever/ }));
+        expect(await screen.findByLabelText(/Especifique a espécie/)).toHaveValue("Iguana");
+        expect(screen.getByText(/Iguana/, { selector: "p" })).toBeInTheDocument();
+    });
+
+    it("opens the species selector from the keyboard and displays custom text in the list and details", async () => {
+        const user = userEvent.setup();
+        const customPet = { ...pet, species: "Cágado & jabuti", isCustomSpecies: true };
+        vi.mocked(getPets).mockResolvedValue([customPet]);
+        vi.mocked(getPet).mockResolvedValue(customPet);
+        render(<PetsPage />);
+        const selector = await screen.findByRole("combobox", { name: "Espécie" });
+        selector.focus();
+        await user.keyboard("{ArrowDown}");
+        expect(await screen.findByRole("listbox")).toBeInTheDocument();
+        await user.keyboard("{Escape}");
+        expect(selector).toHaveFocus();
+        await user.click(await screen.findByRole("button", { name: /Mel.*Cágado & jabuti/ }));
+        expect(await screen.findByText(/Cágado & jabuti/, { selector: "p" })).toBeInTheDocument();
     });
 
     it("shows pet details and registers a care history record", async () => {

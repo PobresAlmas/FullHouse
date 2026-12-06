@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import type { tipo_cuidado_pet_enum as PrismaPetCareType } from "../generated/prisma/enums.js";
 import { CreatePetCareLogDto } from "./dto/create-pet-care-log.dto.js";
 import { CreatePetDto } from "./dto/create-pet.dto.js";
@@ -7,6 +7,7 @@ import { UpdatePetCareLogDto } from "./dto/update-pet-care-log.dto.js";
 import { UpdatePetDto } from "./dto/update-pet.dto.js";
 import { PetsRepository } from "./pets.repository.js";
 import { ResidenceAccessService } from "../residences/residence-access.service.js";
+import { StorageService } from "../storage/storage.service.js";
 
 function dateToString(date: Date | null) {
     return date?.toISOString().slice(0, 10) ?? null;
@@ -28,9 +29,12 @@ type CareLogRecord = {
 
 @Injectable()
 export class PetsService {
+    private readonly logger = new Logger(PetsService.name);
+
     constructor(
         private readonly repository: PetsRepository,
-        private readonly residenceAccess: ResidenceAccessService
+        private readonly residenceAccess: ResidenceAccessService,
+        private readonly storage: StorageService
     ) {}
 
     async findResidenceMembers(residenceId: string, userId: string) {
@@ -74,6 +78,48 @@ export class PetsService {
         const pet = await this.repository.findPet(residenceId, petId);
         if (!pet) throw new NotFoundException("O pet não está disponível.");
         const updated = await this.repository.updatePet(petId, data);
+        return this.mapPet(updated);
+    }
+
+    async uploadPhoto(
+        residenceId: string,
+        petId: string,
+        file: Express.Multer.File,
+        userId: string
+    ) {
+        await this.residenceAccess.requireCreateEditPermission(residenceId, userId);
+        const existing = await this.repository.findPet(residenceId, petId);
+        if (!existing) throw new NotFoundException("O pet não está disponível.");
+
+        const photoUrl = await this.storage.upload(file, "pet-photos");
+        let updated;
+        try {
+            updated = await this.repository.updatePet(petId, { photoUrl });
+        } catch (error: unknown) {
+            await this.storage.deletePetPhoto(photoUrl).catch(() => false);
+            throw error;
+        }
+
+        if (existing.foto_url && existing.foto_url !== photoUrl) {
+            await this.storage.deletePetPhoto(existing.foto_url).catch(() => {
+                this.logger.warn("Não foi possível limpar uma foto antiga de pet.");
+                return false;
+            });
+        }
+        return this.mapPet(updated);
+    }
+
+    async removePhoto(residenceId: string, petId: string, userId: string) {
+        await this.residenceAccess.requireCreateEditPermission(residenceId, userId);
+        const existing = await this.repository.findPet(residenceId, petId);
+        if (!existing) throw new NotFoundException("O pet não está disponível.");
+        const updated = await this.repository.updatePet(petId, { photoUrl: null });
+        if (existing.foto_url) {
+            await this.storage.deletePetPhoto(existing.foto_url).catch(() => {
+                this.logger.warn("Não foi possível limpar uma foto removida de pet.");
+                return false;
+            });
+        }
         return this.mapPet(updated);
     }
 
@@ -181,6 +227,7 @@ export class PetsService {
             casa_id: string;
             nome: string;
             especie: string;
+            especie_personalizada: boolean;
             raca: string | null;
             data_nascimento: Date | null;
             foto_url: string | null;
@@ -195,10 +242,11 @@ export class PetsService {
             id: pet.id,
             name: pet.nome,
             species: pet.especie,
+            isCustomSpecies: pet.especie_personalizada,
             breed: pet.raca,
             birthDate: dateToString(pet.data_nascimento),
             residenceId: pet.casa_id,
-            photoUrl: pet.foto_url,
+            photoUrl: this.storage.getPublicPetPhotoUrl(pet.foto_url),
             createdById: pet.criado_por_participacao_id,
             createdAt: pet.criado_em.toISOString(),
             ...(includeCareLogs

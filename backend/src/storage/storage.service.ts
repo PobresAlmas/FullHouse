@@ -2,6 +2,7 @@ import { ConfigService } from "@nestjs/config";
 import { Injectable } from "@nestjs/common";
 import {
     GetBucketPolicyCommand,
+    DeleteObjectCommand,
     PutBucketPolicyCommand,
     PutObjectCommand,
     S3Client,
@@ -52,7 +53,10 @@ export class StorageService {
             "MINIO_MANAGE_PUBLIC_POLICY",
             true
         );
-        if (managePublicPolicy && (folder === "avatars" || folder === "room-listings")) {
+        if (
+            managePublicPolicy &&
+            (folder === "avatars" || folder === "room-listings" || folder === "pet-photos")
+        ) {
             // Concurrent uploads must not overwrite one another's bucket policy updates.
             const update = this.pendingPublicPolicy.then(() =>
                 this.allowPublicRead(bucket, folder)
@@ -70,7 +74,57 @@ export class StorageService {
         return `${publicEndpoint.replace(/\/+$/, "")}/${bucket}/${key}`;
     }
 
-    private async allowPublicRead(bucket: string, folder: "avatars" | "room-listings") {
+    async deletePetPhoto(publicUrl: string) {
+        const configuredPublicUrlPrefix = this.configService.get<string>("MINIO_PUBLIC_URL_PREFIX");
+        const bucket = this.configService.getOrThrow<string>("MINIO_BUCKET");
+        const publicBase = configuredPublicUrlPrefix
+            ? configuredPublicUrlPrefix.replace(/\/+$/, "")
+            : `${(
+                  this.configService.get<string>("MINIO_PUBLIC_ENDPOINT") ?? "http://localhost:9000"
+              ).replace(/\/+$/, "")}/${bucket}`;
+        const prefix = `${publicBase}/pet-photos/`;
+        if (!publicUrl.startsWith(prefix)) return false;
+
+        let key: string;
+        try {
+            key = decodeURIComponent(publicUrl.slice(publicBase.length + 1));
+        } catch {
+            return false;
+        }
+        if (!/^pet-photos\/[0-9a-f-]{36}-[a-zA-Z0-9._-]+$/.test(key)) return false;
+
+        await this.s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+        return true;
+    }
+
+    getPublicPetPhotoUrl(photoUrl: string | null) {
+        if (!photoUrl) return null;
+        const publicPrefix = this.configService
+            .get<string>("MINIO_PUBLIC_URL_PREFIX")
+            ?.replace(/\/+$/, "");
+        const publicEndpoint = (
+            this.configService.get<string>("MINIO_PUBLIC_ENDPOINT") ?? "http://localhost:9000"
+        ).replace(/\/+$/, "");
+        const internalEndpoint = this.configService
+            .get<string>("MINIO_ENDPOINT")
+            ?.replace(/\/+$/, "");
+        const isConfiguredPublicUrl =
+            photoUrl.startsWith(`${publicPrefix ?? publicEndpoint}/`) ||
+            (!publicPrefix && photoUrl.startsWith(`${publicEndpoint}/`));
+        if (
+            internalEndpoint &&
+            photoUrl.startsWith(`${internalEndpoint}/`) &&
+            !isConfiguredPublicUrl
+        ) {
+            return null;
+        }
+        return photoUrl;
+    }
+
+    private async allowPublicRead(
+        bucket: string,
+        folder: "avatars" | "room-listings" | "pet-photos"
+    ) {
         let policy: { Version: string; Statement: unknown } = {
             Version: "2012-10-17",
             Statement: [],
@@ -87,8 +141,11 @@ export class StorageService {
             }
         }
 
-        const statementId =
-            folder === "avatars" ? "FullHousePublicAvatarRead" : "FullHousePublicRoomListingRead";
+        const statementId = {
+            avatars: "FullHousePublicAvatarRead",
+            "room-listings": "FullHousePublicRoomListingRead",
+            "pet-photos": "FullHousePublicPetPhotoRead",
+        }[folder];
         const statements = Array.isArray(policy.Statement) ? policy.Statement : [policy.Statement];
         const retained = statements.filter(
             (statement) =>
