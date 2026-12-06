@@ -19,6 +19,7 @@ import {
 const routes: [string, AppSection, string][] = [
     ["/tasks", "tasks", "Tarefas da casa"],
     ["/finance/insights", "insights", "Compare cotas, pagamentos e atrasos da casa."],
+    ["/subgroups", "subgroups", "Gerencie os grupos de despesas compartilhadas da casa."],
     ["/finance", "finance", "Organize as finanças da casa e pessoais."],
     ["/pantry", "pantry", "Organize os itens, categorias e validades da casa."],
     ["/shopping-list", "shopping-list", "Listas de compras pessoais e da casa"],
@@ -26,6 +27,7 @@ const routes: [string, AppSection, string][] = [
     ["/chat", "chat", "Converse com os moradores da residência."],
     ["/rules", "rules", "Regras da residência"],
     ["/meetings", "meetings", "Reuniões da casa"],
+    ["/listings", "listings", "Gerencie os quartos anunciados nesta residência."],
     ["/rooms", "rooms", "Quartos disponíveis"],
     ["/settings", "settings", "Configurações da conta e da casa"],
 ];

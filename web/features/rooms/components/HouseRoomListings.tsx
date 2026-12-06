@@ -21,6 +21,7 @@ import { RoomListingDialog } from "./RoomListingDialog";
 import { typeLabels } from "./RoomListingForm";
 
 type View = "preview" | "edit" | "interests";
+type Filter = "all" | "active" | "closed" | "mine";
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const interestStatus = { PENDENTE: "Pendente", ACEITO: "Aceito", RECUSADO: "Recusado" };
 
@@ -234,6 +235,7 @@ export function HouseRoomListings({
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
     const [revision, setRevision] = useState(0);
+    const [filter, setFilter] = useState<Filter>("all");
     const [selection, setSelection] = useState<{ id: string; view: View } | null>(null);
     const [deleteTarget, setDeleteTarget] = useState<HouseRoomListing | null>(null);
     const [deleteError, setDeleteError] = useState("");
@@ -249,6 +251,12 @@ export function HouseRoomListings({
     const selected = listings?.find((listing) => listing.id === target?.id);
     const view = target?.view;
     const canOpen = selected && (view === "preview" || selected.canManage);
+    const filteredListings = (listings ?? []).filter((listing) => {
+        if (filter === "active") return listing.status === "ABERTO";
+        if (filter === "closed") return listing.status === "FECHADO";
+        if (filter === "mine") return listing.canManage;
+        return true;
+    });
 
     useEffect(() => {
         let active = true;
@@ -278,7 +286,7 @@ export function HouseRoomListings({
         setSelection(null);
         if (requestedListingId) {
             setDismissed(requestedListingId);
-            router.replace("/settings?section=members#anuncios-da-casa", { scroll: false });
+            router.replace("/listings", { scroll: false });
         }
     }
 
@@ -312,38 +320,47 @@ export function HouseRoomListings({
 
     return (
         <section
-            id="anuncios-da-casa"
+            role="region"
             aria-labelledby="house-listings-title"
-            className="mt-4 rounded-xl border border-[#d9d0dc] bg-[#fffaff]"
+            className="space-y-4"
         >
-            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#d9d0dc] px-4 py-3.5">
-                <div>
-                    <h2
-                        id="house-listings-title"
-                        ref={heading}
-                        tabIndex={-1}
-                        className="text-sm font-semibold"
-                    >
-                        Anúncios da casa
-                    </h2>
-                    <p className="mt-0.5 text-xs text-[#625c66]">
-                        Consulte os quartos anunciados nesta residência.
-                    </p>
-                </div>
-                <Button type="button" variant="outline" onClick={reload}>
-                    Atualizar anúncios
-                </Button>
-            </header>
+            <h2 id="house-listings-title" ref={heading} tabIndex={-1} className="sr-only">
+                Anúncios da residência
+            </h2>
             {error && (
-                <p role="alert" className="px-4 pt-3 text-sm text-red-800">
+                <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">
                     {error}
                 </p>
             )}
             {notice && (
-                <p role="status" className="px-4 pt-3 text-sm text-[#315f35]">
+                <p role="status" className="text-sm text-[#315f35]">
                     {notice}
                 </p>
             )}
+            <div aria-label="Filtros de anúncios" className="flex flex-wrap gap-2">
+                {(
+                    [
+                        ["all", "Todos"],
+                        ["active", "Ativos"],
+                        ["closed", "Fechados"],
+                        ["mine", "Meus anúncios"],
+                    ] as const
+                ).map(([value, label]) => (
+                    <button
+                        key={value}
+                        type="button"
+                        aria-pressed={filter === value}
+                        onClick={() => setFilter(value)}
+                        className={`min-h-10 rounded-full border px-4 py-2 text-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4e812f] ${
+                            filter === value
+                                ? "border-[#315f35] bg-[#315f35] font-semibold text-white"
+                                : "border-[#d9d0dc] bg-white text-[#514c56] hover:bg-[#f8f4fa]"
+                        }`}
+                    >
+                        {label}
+                    </button>
+                ))}
+            </div>
             {!listings && !error && <LoadingPlaceholder label="Carregando anúncios…" />}
             {listings && !canOpen && notificationTarget && !selection && (
                 <p role="status" className="px-4 pt-3 text-sm text-[#625c66]">
@@ -351,15 +368,20 @@ export function HouseRoomListings({
                 </p>
             )}
             {listings?.length === 0 && (
-                <p className="p-4 text-sm text-[#625c66]">
+                <p className="rounded-xl border border-[#d9d0dc] bg-[#fffaff] p-4 text-sm text-[#625c66]">
                     A casa ainda não tem anúncios de quartos.
                 </p>
             )}
-            {listings?.length ? (
-                <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-4 p-4">
-                    {listings.map((listing) => (
+            {listings?.length !== undefined && listings.length > 0 && filteredListings.length === 0 && (
+                <p className="rounded-xl border border-[#d9d0dc] bg-[#fffaff] p-4 text-sm text-[#625c66]">
+                    Nenhum anúncio corresponde a este filtro.
+                </p>
+            )}
+            {filteredListings.length > 0 ? (
+                <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    {filteredListings.map((listing) => (
                         <li key={listing.id} className="min-w-0">
-                            <RoomListingCard listing={listing}>
+                            <RoomListingCard listing={listing} flatPlaceholder>
                                 <p className="mb-2 wrap-anywhere text-xs text-[#625c66]">
                                     Anunciado por {listing.autorNome}
                                 </p>
@@ -395,7 +417,7 @@ export function HouseRoomListings({
                                                 }
                                             >
                                                 Interessados
-                                                {listing.pendingInterestCount
+                                                {listing.pendingInterestCount !== null
                                                     ? ` (${listing.pendingInterestCount})`
                                                     : ""}
                                             </Button>
