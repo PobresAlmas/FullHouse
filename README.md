@@ -95,5 +95,5 @@ Os dados de demonstração são opcionais. Leia [backend/README.md](backend/READ
 
 ## Protótipo
 
-- Figma: <a href="https://www.figma.com/design/cUDP98MCK6t4HV2pfHeeqP/Prot%C3%B3tipo-FullHouse?node-id=0-1&t=tsUGkTi8K2ujTOzq-1">
+- Figma: <a href="https://www.figma.com/design/sTlwb6bqJgg5IYUCXSc6Y6/Prot%C3%B3tipo-FullHouse?node-id=0-1&p=f&t=UPtmMpGnhgV5QmhZ-0">
   Link protótipo </a>
