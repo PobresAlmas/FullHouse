@@ -11,6 +11,10 @@ describe("UsersService", () => {
         recordFailedLogin: ReturnType<typeof vi.fn>;
         clearLoginFailures: ReturnType<typeof vi.fn>;
         clearExpiredLoginLock: ReturnType<typeof vi.fn>;
+        getHomeTaskPeriod: ReturnType<typeof vi.fn>;
+        updateHomeTaskPeriod: ReturnType<typeof vi.fn>;
+        getTextSize: ReturnType<typeof vi.fn>;
+        updateTextSize: ReturnType<typeof vi.fn>;
     };
     let password: {
         hash: ReturnType<typeof vi.fn>;
@@ -30,6 +34,14 @@ describe("UsersService", () => {
             recordFailedLogin: vi.fn().mockResolvedValue(undefined),
             clearLoginFailures: vi.fn().mockResolvedValue(undefined),
             clearExpiredLoginLock: vi.fn().mockResolvedValue({ count: 1 }),
+            getHomeTaskPeriod: vi.fn().mockResolvedValue({ periodo_tarefas_home: "DAY" }),
+            updateHomeTaskPeriod: vi.fn().mockImplementation(async (_id, period) => ({
+                periodo_tarefas_home: period,
+            })),
+            getTextSize: vi.fn().mockResolvedValue({ tamanho_texto: "DEFAULT" }),
+            updateTextSize: vi.fn().mockImplementation(async (_id, textSize) => ({
+                tamanho_texto: textSize,
+            })),
         };
         password = {
             hash: vi.fn().mockResolvedValue("hash"),
@@ -60,6 +72,31 @@ describe("UsersService", () => {
         expect(repository.recordFailedLogin).toHaveBeenCalledWith("u1", 5, 900_000);
         expect(repository.clearLoginFailures).toHaveBeenCalledWith("u1");
         expect(repository.clearExpiredLoginLock).toHaveBeenCalledWith("u1", now);
+    });
+
+    it("loads and saves only the requested user's home task period", async () => {
+        await expect(service.getHomeTaskPeriod("u1")).resolves.toEqual({ period: "DAY" });
+        await expect(service.updateHomeTaskPeriod("u1", "MONTH")).resolves.toEqual({
+            period: "MONTH",
+        });
+        expect(repository.getHomeTaskPeriod).toHaveBeenCalledWith("u1");
+        expect(repository.updateHomeTaskPeriod).toHaveBeenCalledWith("u1", "MONTH");
+    });
+
+    it("loads and saves only the requested user's text size", async () => {
+        await expect(service.getTextSize("u1")).resolves.toEqual({ textSize: "DEFAULT" });
+        await expect(service.updateTextSize("u1", "EXTRA_LARGE")).resolves.toEqual({
+            textSize: "EXTRA_LARGE",
+        });
+        expect(repository.getTextSize).toHaveBeenCalledWith("u1");
+        expect(repository.updateTextSize).toHaveBeenCalledWith("u1", "EXTRA_LARGE");
+    });
+
+    it("reports a missing user when the text-size preference cannot be read", async () => {
+        repository.getTextSize.mockResolvedValue(null);
+        await expect(service.getTextSize("missing-user")).rejects.toMatchObject({
+            status: 404,
+        });
     });
 
     it("creates a user with a hashed password and generated code", async () => {

@@ -14,6 +14,8 @@ describe("User profile HTTP API (e2e)", () => {
         getProfile: vi.fn(),
         updateProfile: vi.fn(),
         updateAvatar: vi.fn(),
+        getTextSize: vi.fn(),
+        updateTextSize: vi.fn(),
     };
 
     beforeEach(async () => {
@@ -34,6 +36,8 @@ describe("User profile HTTP API (e2e)", () => {
             id: USER_ID,
             photo: "https://cdn.example/profile.png",
         });
+        service.getTextSize.mockResolvedValue({ textSize: "DEFAULT" });
+        service.updateTextSize.mockImplementation(async (_id, textSize) => ({ textSize }));
         const testApp = await createAuthenticatedTestApp({
             controllers: [UsersController],
             providers: [{ provide: UsersService, useValue: service }],
@@ -94,6 +98,30 @@ describe("User profile HTTP API (e2e)", () => {
             .set("Cookie", cookie)
             .send({ avatarBackgroundColor: "#fff" })
             .expect(400);
+    });
+
+    it("reads and validates text-size changes for the authenticated user", async () => {
+        await request(app.getHttpServer()).get("/users/me/text-size").expect(401);
+        const cookie = await authenticatedCookie();
+        await request(app.getHttpServer())
+            .get("/users/me/text-size")
+            .set("Cookie", cookie)
+            .expect(200)
+            .expect(({ body }) => expect(body).toEqual({ textSize: "DEFAULT" }));
+        await request(app.getHttpServer())
+            .patch("/users/me/text-size")
+            .set("Cookie", cookie)
+            .send({ textSize: "EXTRA_LARGE" })
+            .expect(200)
+            .expect(({ body }) => expect(body).toEqual({ textSize: "EXTRA_LARGE" }));
+        await request(app.getHttpServer())
+            .patch("/users/me/text-size")
+            .set("Cookie", cookie)
+            .send({ textSize: "INVALID" })
+            .expect(400);
+        expect(service.getTextSize).toHaveBeenCalledWith(USER_ID);
+        expect(service.updateTextSize).toHaveBeenCalledWith(USER_ID, "EXTRA_LARGE");
+        expect(service.updateTextSize).toHaveBeenCalledTimes(1);
     });
 
     it("accepts PNG avatar uploads and rejects unauthenticated, missing, invalid, and oversized files", async () => {

@@ -4,6 +4,7 @@ import { House } from "lucide-react";
 import { NotificationBell } from "@/features/notifications/components/NotificationBell";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { ThemeToggle } from "./ThemeToggle";
+import { HeaderTextSizeControl } from "@/features/accessibility/components/HeaderTextSizeControl";
 import { useContext, useLayoutEffect, useSyncExternalStore } from "react";
 import { AppShellContext } from "./AppShellContext";
 import { AppHeaderControlContext } from "./AppHeaderControlContext";
@@ -102,6 +103,7 @@ export function AppPageHeader({
                 )}
                 <div className="flex items-center gap-2 text-[#514c56] md:justify-self-end lg:gap-3">
                     <NotificationBell />
+                    <HeaderTextSizeControl />
                     <ThemeToggle />
                     {profile ?? (
                         <Link

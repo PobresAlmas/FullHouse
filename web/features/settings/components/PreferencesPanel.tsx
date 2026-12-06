@@ -8,6 +8,10 @@ import { Bell, CalendarDays, House, Laptop, Moon, PawPrint, Sun, WalletCards } f
 import type { ResidencePreferences, ResidencePreferencesUpdate } from "../api/settings.api";
 import { useTheme } from "@/providers/ThemeProvider";
 import type { ThemePreference } from "@/providers/ThemeProvider";
+import { HomeTaskPeriodCard } from "@/features/profile/components/HomeTaskPeriodCard";
+import type { HomeTaskPeriod } from "@/features/profile/api/home-task-period.api";
+import { useTextSize } from "@/providers/TextSizeProvider";
+import { TextSizeRadioGroup } from "@/features/accessibility/components/TextSizeRadioGroup";
 
 type PreferenceTab = "general" | "categories" | "pantry" | "finance" | "pets";
 const card = "rounded-xl border border-[#dfd6e3] bg-[#fffaff] p-5";
@@ -38,6 +42,11 @@ export function PreferencesPanel({
     loading,
     saving,
     onSave,
+    homeTaskPeriod,
+    homeTaskPeriodLoading,
+    homeTaskPeriodSaving,
+    homeTaskPeriodError,
+    onHomeTaskPeriodChange,
 }: {
     tab: Exclude<PreferenceTab, "categories">;
     value: ResidencePreferences;
@@ -48,11 +57,17 @@ export function PreferencesPanel({
     loading: boolean;
     saving: boolean;
     onSave: (update: ResidencePreferencesUpdate) => void;
+    homeTaskPeriod: HomeTaskPeriod | null;
+    homeTaskPeriodLoading: boolean;
+    homeTaskPeriodSaving: boolean;
+    homeTaskPeriodError: string;
+    onHomeTaskPeriodChange: (period: HomeTaskPeriod) => void;
 }) {
     const [draft, setDraft] = useState(value);
     const [editingResidenceName, setEditingResidenceName] = useState(false);
     const [residenceNameDraft, setResidenceNameDraft] = useState(residenceName);
     const { theme, setTheme } = useTheme();
+    const textSize = useTextSize();
     // These drafts must follow server updates while retaining local edits between them.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     useEffect(() => setDraft(value), [value]);
@@ -199,7 +214,34 @@ export function PreferencesPanel({
                             </button>
                         ))}
                     </div>
+                    <div className="my-4 border-t border-[#e5dce8] dark:border-[#403947]" />
+                    <div>
+                        <p className="mb-2 text-sm font-semibold">Tamanho do texto</p>
+                        <TextSizeRadioGroup
+                            value={textSize.textSize}
+                            onChange={(next) => void textSize.setTextSize(next)}
+                            disabled={textSize.loading || textSize.saving}
+                            name="settings-text-size"
+                        />
+                        <p className="mt-2 text-sm text-[#77717c] dark:text-[#b8b0bf]">
+                            Ajuste o tamanho dos textos em todo o FullHouse.
+                        </p>
+                        {textSize.error && (
+                            <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">
+                                {textSize.error}
+                            </p>
+                        )}
+                    </div>
                 </section>
+                <div className="md:col-span-2">
+                    <HomeTaskPeriodCard
+                        value={homeTaskPeriod}
+                        loading={homeTaskPeriodLoading}
+                        saving={homeTaskPeriodSaving}
+                        error={homeTaskPeriodError}
+                        onChange={onHomeTaskPeriodChange}
+                    />
+                </div>
                 <section className={`${card} md:col-span-2`}>
                     <header className={header}>
                         <Bell size={19} className="text-[#4e812f]" />

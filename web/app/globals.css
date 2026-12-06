@@ -10,6 +10,19 @@
     --font-sans: var(--font-nunito), sans-serif;
     --font-mono: var(--font-roboto), sans-serif;
     --font-heading: var(--font-roboto), sans-serif;
+    --text-xs: calc(0.75rem * var(--text-scale));
+    --text-sm: calc(0.875rem * var(--text-scale));
+    --text-base: calc(1rem * var(--text-scale));
+    --text-lg: calc(1.125rem * var(--text-scale));
+    --text-xl: calc(1.25rem * var(--text-scale));
+    --text-2xl: calc(1.5rem * var(--text-scale));
+    --text-3xl: calc(1.875rem * var(--text-scale));
+    --text-4xl: calc(2.25rem * var(--text-scale));
+    --text-5xl: calc(3rem * var(--text-scale));
+    --text-6xl: calc(3.75rem * var(--text-scale));
+    --text-7xl: calc(4.5rem * var(--text-scale));
+    --text-8xl: calc(6rem * var(--text-scale));
+    --text-9xl: calc(8rem * var(--text-scale));
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -53,6 +66,7 @@
 }
 
 :root {
+    --text-scale: 1;
     --background: #f2f2f2;
     --foreground: oklch(0.145 0 0);
     --card: oklch(1 0 0);
@@ -90,6 +104,48 @@
     --radius-sm: 6px;
     --success: #689d4b;
     --success-light: #ebf2ed;
+}
+
+@layer utilities {
+    .text-\[8px\] {
+        font-size: calc(8px * var(--text-scale));
+    }
+    .text-\[9px\] {
+        font-size: calc(9px * var(--text-scale));
+    }
+    .text-\[10px\] {
+        font-size: calc(10px * var(--text-scale));
+    }
+    .text-\[11px\] {
+        font-size: calc(11px * var(--text-scale));
+    }
+    .text-\[21px\] {
+        font-size: calc(21px * var(--text-scale));
+    }
+    .text-\[22px\] {
+        font-size: calc(22px * var(--text-scale));
+    }
+    .text-\[25px\] {
+        font-size: calc(25px * var(--text-scale));
+    }
+    .text-\[28px\] {
+        font-size: calc(28px * var(--text-scale));
+    }
+    .text-\[0\.8rem\] {
+        font-size: calc(0.8rem * var(--text-scale));
+    }
+
+    @media (width >= 40rem) {
+        .sm\:text-\[9px\] {
+            font-size: calc(9px * var(--text-scale));
+        }
+    }
+
+    @media (width >= 48rem) {
+        .md\:text-\[28px\] {
+            font-size: calc(28px * var(--text-scale));
+        }
+    }
 }
 
 .dark {
@@ -432,6 +488,41 @@ body::-webkit-scrollbar {
 .settings-nav {
     font-family: var(--font-roboto), sans-serif;
     font-weight: 500;
+}
+
+.app-sidebar {
+    --app-sidebar-text-scale: 1;
+    --app-sidebar-nav-font-size: calc(11.5px * var(--app-sidebar-text-scale));
+    --app-sidebar-support-font-size: calc(13.5px * var(--app-sidebar-text-scale));
+    --app-sidebar-brand-font-size: calc(14.5px * var(--app-sidebar-text-scale));
+}
+
+html[data-text-size="LARGE"] .app-sidebar {
+    --app-sidebar-text-scale: 1.125;
+}
+
+html[data-text-size="EXTRA_LARGE"] .app-sidebar {
+    --app-sidebar-text-scale: 1.25;
+}
+
+.app-sidebar-brand-name {
+    font-size: var(--app-sidebar-brand-font-size);
+}
+
+.app-sidebar-residence,
+.app-sidebar-error {
+    font-size: var(--app-sidebar-support-font-size);
+}
+
+.app-sidebar-nav-label,
+.app-sidebar-logout-label {
+    font-size: var(--app-sidebar-nav-font-size);
+}
+
+@media (width >= 48rem) {
+    .app-sidebar {
+        --app-sidebar-nav-font-size: calc(16px * var(--app-sidebar-text-scale));
+    }
 }
 
 html.dark .app-nav-active,
